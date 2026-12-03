@@ -1,5 +1,13 @@
 # @bsgames/exm
 
+## 0.0.11
+
+### Patch Changes
+
+- 3032295: Use modern pnpm 12 deployment to preserve the workspace lockfile while retaining the hoisted dependency layout.
+
+  Select the built-in pnpm deploy command even when a workspace defines its own deploy script.
+
 ## 0.0.10
 
 ### Patch Changes
