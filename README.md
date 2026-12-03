@@ -63,7 +63,7 @@ For copied registry and `npm:` installs, `exm` records local installed artifact 
 
 ## Publishing Extensions
 
-For deploying and publishing, use pnpm 12.2 or newer within the pnpm 12 series and pin it using `packageManager` in the workspace root `package.json`. EXM invokes modern `pnpm deploy --prod` with the hoisted node linker so published dependencies use a flat, portable directory layout. It does not enable legacy deployment or require workspace injection. The `pm` prefix selects the built-in command even when the workspace has its own `deploy` script. Build the extension and its workspace dependencies before deployment.
+For deploying and publishing, use pnpm 12.2 or newer within the pnpm 12 series and pin it using `packageManager` in the workspace root `package.json`. EXM invokes modern `pnpm deploy --prod` with the hoisted node linker so published dependencies use a flat, portable directory layout. It does not enable legacy deployment or require workspace injection. The `pm` prefix selects the built-in command even when the workspace has its own `deploy` script. Keep `forceLegacyDeploy` disabled in the target workspace. Build the extension and its workspace dependencies before deployment.
 
 `exm publish` reads the exm registry server from `package.json#exm.registry`, unless `--registry` is provided. It still deploys and packs locally, but the registry server owns artifact upload and package metadata updates.
 
