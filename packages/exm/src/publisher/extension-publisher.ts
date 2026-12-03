@@ -140,9 +140,9 @@ export async function deployExtensionPackage(
     '--filter',
     packageName,
     '--fail-if-no-match',
+    'pm',
     'deploy',
     '--prod',
-    '--legacy',
     deployTarget,
   ], {
     cwd: workspaceRoot,
