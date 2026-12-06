@@ -1,5 +1,11 @@
 # @bsgames/exm
 
+## 0.0.12
+
+### Patch Changes
+
+- abc7594: Add EXM-backed Changesets publishing with registry publish plans, reusable packed archives, and CLI command forwarding.
+
 ## 0.0.11
 
 ### Patch Changes
