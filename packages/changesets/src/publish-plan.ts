@@ -25,7 +25,7 @@ export interface TagRelease {
 export type Release = PublishRelease | TagRelease;
 export type PublishPlan = Release[][];
 
-export async function getPublishPlan(workspace: Workspace): Promise<PublishPlan> {
+export async function getPublishPlan(workspace: Workspace, gitTag = true): Promise<PublishPlan> {
   const pre = await readPreState(workspace.packages.rootDir);
   const remote = new NpmRegistryFetchRemoteClient();
   const releases: Release[] = [];
@@ -56,7 +56,7 @@ export async function getPublishPlan(workspace: Workspace): Promise<PublishPlan>
       .map((pkg) => ({ kind: 'tag-only', name: pkg.packageJson.name, version: pkg.packageJson.version }));
     pendingTags.push(...tagOnly);
   }
-  releases.push(...await getUntaggedReleases(workspace, pendingTags));
+  if (gitTag) releases.push(...await getUntaggedReleases(workspace, pendingTags));
   const dependents = getDependentsGraph(workspace.packages, {
     bumpVersionsWithWorkspaceProtocolOnly: workspace.config.bumpVersionsWithWorkspaceProtocolOnly,
     ignoreDevDependencies: true,

@@ -32,6 +32,7 @@ async function fixture() {
   controllers.push(controller);
   await writeFile(path.join(root, '.npmrc'), 'fetch-retries=0\n');
   const reads: string[] = [];
+  const putAttempts: string[] = [];
   const uploads: {
     id: string;
     bytes: Buffer;
@@ -58,6 +59,7 @@ async function fixture() {
     if (request.method === 'PUT') {
       const query = new URL(request.url!, 'http://fixture').searchParams;
       const id = query.get('name')!, version = query.get('version')!;
+      putAttempts.push(id);
       if (failures.has(id)) {
         response.writeHead(500).end('{}');
         return;
@@ -66,6 +68,10 @@ async function fixture() {
       for await (const chunk of request)
         chunks.push(Buffer.from(chunk));
       const bytes = Buffer.concat(chunks);
+      if (versions.get(id)?.[version]) {
+        response.writeHead(409).end('{}');
+        return;
+      }
       const integrity = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
       if (request.headers['x-exm-integrity'] !== integrity) {
         response.writeHead(400).end('{}');
@@ -126,7 +132,7 @@ throw new Error('Unexpected package-manager command '+args.join(' '));
     await writeFile(shim, process.platform === 'win32' ? `@echo off\r\n"${process.execPath}" "${path.join(root, 'pm.cjs')}" %*\r\n` : `#!/bin/sh\nexec '${process.execPath}' '${path.join(root, 'pm.cjs')}' "$@"\n`);
     await chmod(shim, 0o755);
   }
-  const env = { ...process.env, MOCK_WORKSPACE_ROOT: root, PATH: path.join(root, 'bin') + path.delimiter + process.env.PATH };
+  const env = { ...process.env, NPM_CONFIG_CACHE: path.join(root, 'npm-cache'), MOCK_WORKSPACE_ROOT: root, PATH: path.join(root, 'bin') + path.delimiter + process.env.PATH };
   async function command(file: string, args: string[], extra: Record<string, string> = {}) {
     return await new Promise<{
       code: number | null;
@@ -153,7 +159,7 @@ throw new Error('Unexpected package-manager command '+args.join(' '));
     return result.stdout.trim();
   }
   async function initializeGit() {
-    await git(['init']);
+    await git(['init', '--initial-branch=main']);
     await git(['config', 'user.name', 'fixture']);
     await git(['config', 'user.email', 'fixture@example.test']);
     await writeFile(path.join(root, '.gitignore'), 'node_modules\n.deploy\n');
@@ -168,7 +174,7 @@ throw new Error('Unexpected package-manager command '+args.join(' '));
       map[`@fixture/${name}`] = path.join(root, 'exm-packed/packages', `fixture-${name}-1.0.0.tgz`);
     await writeFile(path.join(root, 'mock-tarballs.json'), JSON.stringify(map));
   }
-  return { root, reads, uploads, failures, run, git, initializeGit, packed, setReadStatus(value: number) {
+  return { root, reads, uploads, putAttempts, failures, run, git, initializeGit, packed, setReadStatus(value: number) {
     readStatus = value;
   } };
 }
@@ -229,6 +235,12 @@ describe('Changesets CLI 3 publication contracts', () => {
     expect(await events(path.join(f.root, 'actual.ndjson'))).toEqual(await events(path.join(f.root, 'original.ndjson')));
     expect(await f.git(['tag', '--list'])).toBe('@fixture/a@1.0.0');
     expect(f.uploads.map((upload) => upload.id)).toEqual(['org.example.a']);
+    f.failures.delete('org.example.b');
+    const retry = await f.run(adapter, ['publish', '--from-pack-dir', 'exm-packed'], { CHANGESETS_OUTPUT: path.join(f.root, 'retry.ndjson') });
+    expect(retry.code, retry.stdout + retry.stderr).toBe(0);
+    expect(await events(path.join(f.root, 'retry.ndjson'))).toEqual([{ type: 'git-tag', tag: '@fixture/b@1.0.0', packageName: '@fixture/b' }]);
+    expect(f.uploads.map((upload) => upload.id)).toEqual(['org.example.a', 'org.example.b']);
+    expect(f.putAttempts).toEqual(['org.example.a', 'org.example.b', 'org.example.b']);
   });
   it('supports private EXM extensions and standard ignore settings', async () => {
     /// @case A private extension is versioned by Changesets while a second extension is ignored.
@@ -247,10 +259,14 @@ describe('Changesets CLI 3 publication contracts', () => {
     /// @case Metadata cannot be read because the EXM registry returns HTTP 503.
     /// @expect Planning fails without producing a plan or attempting any upload.
     const f = await fixture();
+    await f.packed();
     f.setReadStatus(503);
     const result = await f.run(adapter, ['publish-plan', '-o', 'actual.json']);
     expect(result.code).toBe(1);
     await expect(readFile(path.join(f.root, 'actual.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+    const packed = await f.run(adapter, ['publish', '--from-pack-dir', 'exm-packed', '--no-git-tag']);
+    expect(packed.code).toBe(1);
+    expect(f.putAttempts).toHaveLength(0);
     expect(f.uploads).toHaveLength(0);
   });
   it.each(['extensionId', 'name', 'version'])('rejects packed archive identity drift in %s before upload', async (field) => {
@@ -307,11 +323,63 @@ describe('Changesets CLI 3 publication contracts', () => {
     expect(await f.git(['tag', '--list'])).toBe('');
     expect(f.uploads).toHaveLength(2);
     const retryOutput = path.join(f.root, 'tag-retry.ndjson');
-    const retry = await f.run(adapter, ['publish'], { CHANGESETS_OUTPUT: retryOutput });
+    const retry = await f.run(adapter, ['publish', '--from-pack-dir', 'exm-packed'], { CHANGESETS_OUTPUT: retryOutput });
     expect(retry.code, retry.stdout + retry.stderr).toBe(0);
     expect(await events(retryOutput)).toHaveLength(2);
     expect(await f.git(['tag', '--list'])).toBe('@fixture/a@1.0.0\n@fixture/b@1.0.0');
     expect(f.uploads).toHaveLength(2);
+  });
+  it.each(['version', 'name', 'extensionId', 'ignored'])('rejects saved tag-only plan drift in %s', async (field) => {
+    /// @case Generate a tag-only plan from an actually published version, then change current package metadata before consuming that saved plan.
+    /// @expect Stale version, missing package, changed unpublished extension identity and ignored contributions create no tags or events.
+    const f = await fixture();
+    await f.initializeGit();
+    expect((await f.run(adapter, ['publish', '--no-git-tag'])).code).toBe(0);
+    expect((await f.run(adapter, ['pack', '--out-dir', 'tag-packed'])).code).toBe(0);
+    const file = path.join(f.root, 'packages/a/package.json');
+    const manifest = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+    if (field === 'version') manifest.version = '2.0.0';
+    else if (field === 'name') manifest.name = '@fixture/changed';
+    else if (field === 'extensionId') manifest.vortex = { extensionId: 'org.example.changed' };
+    else await writeFile(path.join(f.root, '.changeset/config.json'), JSON.stringify({ access: 'public', ignore: ['@fixture/a', '@fixture/b'] }));
+    await writeFile(file, JSON.stringify(manifest));
+    await f.git(['add', 'packages/a/package.json', '.changeset/config.json']);
+    await f.git(['commit', '-m', 'change current identity']);
+    const output = path.join(f.root, 'stale.ndjson');
+    const result = await f.run(adapter, ['publish', '--from-pack-dir', 'tag-packed'], { CHANGESETS_OUTPUT: output });
+    expect(result.code, result.stdout + result.stderr).toBe(1);
+    expect(await events(output)).toEqual([]);
+    expect(await f.git(['tag', '--list'])).toBe('');
+    expect(f.putAttempts).toHaveLength(2);
+  });
+  it('rejects different packed bytes for an already published version', async () => {
+    /// @case Two valid packed archives share one identity/version but contain different runtime code; the first archive is already published.
+    /// @expect Publishing the other archive fails the integrity comparison without issuing another PUT or creating tags.
+    const f = await fixture();
+    await f.initializeGit();
+    await f.packed();
+    await writeFile(path.join(f.root, 'packages/a/dist/index.js'), 'module.exports = 99;\n');
+    expect((await f.run(adapter, ['pack', '--out-dir', 'different-packed'])).code).toBe(0);
+    expect((await f.run(adapter, ['publish', '--from-pack-dir', 'exm-packed', '--no-git-tag'])).code).toBe(0);
+    const output = path.join(f.root, 'conflict.ndjson');
+    const result = await f.run(adapter, ['publish', '--from-pack-dir', 'different-packed'], { CHANGESETS_OUTPUT: output });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('Published archive does not match');
+    expect(f.putAttempts).toHaveLength(2);
+    expect(await events(output)).toEqual([]);
+    expect(await f.git(['tag', '--list'])).toBe('');
+  });
+  it('skips already published versions without Git when tagging is disabled', async () => {
+    /// @case Publish archives from a workspace without .git, then rerun normal publication with --no-git-tag.
+    /// @expect The no-op does not require Git and does not upload those versions again.
+    const f = await fixture();
+    await f.packed();
+    expect((await f.run(adapter, ['publish', '--from-pack-dir', 'exm-packed', '--no-git-tag'])).code).toBe(0);
+    const output = path.join(f.root, 'no-git.ndjson');
+    const result = await f.run(adapter, ['publish', '--no-git-tag'], { CHANGESETS_OUTPUT: output });
+    expect(result.code, result.stdout + result.stderr).toBe(0);
+    expect(f.putAttempts).toHaveLength(2);
+    expect(await events(output)).toEqual([]);
   });
   it('rejects tampered archives before uploading or tagging', async () => {
     /// @case An archive changes after the pack job wrote its sha256 integrity.
@@ -375,6 +443,10 @@ describe('Changesets CLI 3 publication contracts', () => {
     const actual = await f.run(adapter, ['publish-plan', '-o', 'actual.json']);
     expect(actual.code, actual.stdout + actual.stderr).toBe(0);
     expect(JSON.parse(await readFile(path.join(f.root, 'actual.json'), 'utf8'))).toEqual(JSON.parse(await readFile(path.join(f.root, 'original.json'), 'utf8')));
+    const publication = await f.run(adapter, ['publish'], { CHANGESETS_OUTPUT: path.join(f.root, 'private.ndjson') });
+    expect(publication.code, publication.stdout + publication.stderr).toBe(0);
+    expect(await events(path.join(f.root, 'private.ndjson'))).toHaveLength(2);
+    expect(await f.git(['tag', '--list'])).toBe('@fixture/a@1.0.0\n@fixture/b@1.0.0');
     expect(f.reads).toEqual([]);
   });
 });
