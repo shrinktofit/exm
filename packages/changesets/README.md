@@ -4,8 +4,7 @@ Changesets CLI 3 wrapped with EXM publication. The CLI handles `publish-plan`,
 `pack` and `publish`; every other command is forwarded unchanged to the original
 Changesets CLI included as a runtime dependency.
 
-This package is currently developed through a local link. It has not been
-published. The linked Action and consumer fixtures use its public `./cli` entry.
+The Changesets@EXM Action uses the public `./cli` entry.
 
 ## Consumer configuration
 

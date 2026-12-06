@@ -253,6 +253,68 @@ describe('Changesets CLI 3 publication contracts', () => {
     await expect(readFile(path.join(f.root, 'actual.json'))).rejects.toMatchObject({ code: 'ENOENT' });
     expect(f.uploads).toHaveLength(0);
   });
+  it.each(['extensionId', 'name', 'version'])('rejects packed archive identity drift in %s before upload', async (field) => {
+    /// @case Pack a real extension, then change its current identity; name/version changes also edit the saved plan while keeping the archive and integrity intact.
+    /// @expect The CLI rejects the archive manifest before uploading anything or emitting tags/events.
+    const f = await fixture();
+    await f.initializeGit();
+    await f.packed();
+    const file = path.join(f.root, 'packages/a/package.json');
+    const manifest = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+    const planFile = path.join(f.root, 'exm-packed/publish-plan.json');
+    const plan = JSON.parse(await readFile(planFile, 'utf8'));
+    if (field === 'extensionId') {
+      manifest.vortex = { extensionId: 'org.example.changed' };
+    } else if (field === 'name') {
+      manifest.name = '@fixture/changed';
+      plan.plan[0][0].name = manifest.name;
+    } else {
+      manifest.version = '1.0.1';
+      plan.plan[0][0].version = manifest.version;
+    }
+    await writeFile(file, JSON.stringify(manifest));
+    await writeFile(planFile, JSON.stringify(plan));
+    const output = path.join(f.root, 'identity.ndjson');
+    const result = await f.run(adapter, ['publish', '--from-pack-dir', 'exm-packed'], { CHANGESETS_OUTPUT: output });
+    expect(result.code, result.stdout + result.stderr).toBe(1);
+    expect(result.stderr).toContain('Packed manifest does not match');
+    expect(f.uploads).toEqual([]);
+    expect(await events(output)).toEqual([]);
+    expect(await f.git(['tag', '--list'])).toBe('');
+  });
+  it('reports failure and emits no success events when git tagging fails', async () => {
+    /// @case Publish tag-only private packages in a real Git repository with no usable committer identity.
+    /// @expect A failed git tag returns a nonzero CLI exit and names the failed tag without claiming any tag was created.
+    const f = await fixture();
+    await f.initializeGit();
+    for (const name of ['a', 'b']) {
+      const file = path.join(f.root, 'packages', name, 'package.json');
+      const manifest = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+      delete manifest.vortex;
+      delete manifest.exm;
+      manifest.private = true;
+      await writeFile(file, JSON.stringify(manifest));
+    }
+    await writeFile(path.join(f.root, '.changeset/config.json'), JSON.stringify({ access: 'public', privatePackages: { version: true, tag: true } }));
+    const output = path.join(f.root, 'tag-failure.ndjson');
+    const result = await f.run(adapter, ['publish'], {
+      CHANGESETS_OUTPUT: output,
+      GIT_CONFIG_COUNT: '3',
+      GIT_CONFIG_KEY_0: 'user.useConfigOnly',
+      GIT_CONFIG_VALUE_0: 'true',
+      GIT_CONFIG_KEY_1: 'user.name',
+      GIT_CONFIG_VALUE_1: '',
+      GIT_CONFIG_KEY_2: 'user.email',
+      GIT_CONFIG_VALUE_2: '',
+      GIT_COMMITTER_NAME: '',
+      GIT_COMMITTER_EMAIL: '',
+    });
+    expect(result.code, result.stdout + result.stderr).toBe(1);
+    expect(result.stderr).toContain('Failed to create git tag @fixture/a@1.0.0');
+    expect(await events(output)).toEqual([]);
+    expect(await f.git(['tag', '--list'])).toBe('');
+    expect(f.uploads).toEqual([]);
+  });
   it('rejects tampered archives before uploading or tagging', async () => {
     /// @case An archive changes after the pack job wrote its sha256 integrity.
     /// @expect Publication fails with an empty output report and no upload or local tag.
