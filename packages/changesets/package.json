@@ -1,0 +1,56 @@
+{
+  "name": "@bsgames/exm-changesets",
+  "version": "0.0.1",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shrinktofit/exm.git",
+    "directory": "packages/changesets"
+  },
+  "files": [
+    "bin/exm-changesets.js",
+    "lib/",
+    "!lib/**/*.map"
+  ],
+  "exports": {
+    "./cli": "./bin/exm-changesets.js",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "exm-changesets": "./bin/exm-changesets.js",
+    "changeset": "./bin/exm-changesets.js",
+    "changesets": "./bin/exm-changesets.js"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": "^22.11 || ^24 || >=26"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "test": "node --run test:compile && node --run t",
+    "test:compile": "tsc -b test/tsconfig.json",
+    "t": "vitest run"
+  },
+  "dependencies": {
+    "@bsgames/exm": "workspace:^",
+    "@changesets/cli": "^3.0.0",
+    "@changesets/config": "^4.0.0",
+    "@changesets/get-dependents-graph": "^3.0.0",
+    "@changesets/git": "^4.0.0",
+    "@changesets/pre": "^3.0.0",
+    "@changesets/types": "^7.0.0",
+    "@manypkg/get-packages": "^3.1.0",
+    "@pnpm/deps.graph-sequencer": "^1100.0.1",
+    "cac": "^7.0.0",
+    "semver": "^7.8.1"
+  },
+  "devDependencies": {
+    "@bsgames/workflow": "workspace:^",
+    "@types/node": "catalog:",
+    "@types/semver": "^7.7.1",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

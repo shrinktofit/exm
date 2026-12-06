@@ -26,12 +26,18 @@ export default defineConfig([
         project: [
           'packages/exm/tsconfig.json',
           'packages/exm/test/tsconfig.json',
+          'packages/changesets/tsconfig.json',
+          'packages/changesets/test/tsconfig.json',
         ],
         projectService: {
           allowDefaultProject: [
             'eslint.config.js',
             'packages/exm/bin/exm.js',
             'packages/exm/vitest.config.ts',
+            'packages/exm-registry-server/bin/exm-registry-server.js',
+            'packages/exm-registry-server/vitest.config.ts',
+            'packages/changesets/bin/exm-changesets.js',
+            'packages/changesets/vitest.config.ts',
           ],
         },
       },
