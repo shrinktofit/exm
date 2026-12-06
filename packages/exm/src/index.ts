@@ -13,7 +13,7 @@ export type {
 } from './installer/extension-installer.js';
 export { EXM_LOCAL_LOCK_FILE, EXM_LOCK_FILE, createExmLockEntry, getExmLockPath, loadExmLock, saveExmLock } from './lock/exm-lock.js';
 export type { ExmLockExtension, ExmLockFile } from './lock/exm-lock.js';
-export { HttpExmRegistryPublishClient, deployExtensionPackage, publishExtensionPackage } from './publisher/extension-publisher.js';
+export { HttpExmRegistryPublishClient, deployExtensionPackage, packDeployedExtension, publishExtensionPackage } from './publisher/extension-publisher.js';
 export type {
   DeployExtensionPackageOptions,
   DeployExtensionPackageResult,

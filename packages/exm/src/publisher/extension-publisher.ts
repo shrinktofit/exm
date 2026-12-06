@@ -178,8 +178,7 @@ export async function publishExtensionPackage(
   try {
     const tarballPath = path.join(tempDir, `${extensionId}-${deployment.version}.tgz`);
     options.logger?.info(`create ${path.basename(tarballPath)}`);
-    await createDeployTarball(deployment.deployDir, tarballPath);
-    const artifact = await createSha512IntegrityFromFile(tarballPath);
+    const artifact = await packDeployedExtension(deployment.deployDir, tarballPath);
     const publishRequest = {
       registry,
       packageName: extensionId,
@@ -409,7 +408,10 @@ async function readWorkspacePackagePatterns(workspaceRoot: string): Promise<read
   return packages;
 }
 
-async function createDeployTarball(deployDir: string, tarballPath: string): Promise<void> {
+export async function packDeployedExtension(
+  deployDir: string,
+  tarballPath: string,
+): Promise<{ integrity: string; size: number }> {
   const entries = (await readdir(deployDir)).filter((entry) => entry !== '.git');
 
   if (entries.length === 0) {
@@ -428,6 +430,7 @@ async function createDeployTarball(deployDir: string, tarballPath: string): Prom
     createGzip(),
     createWriteStream(tarballPath),
   );
+  return await createSha512IntegrityFromFile(tarballPath);
 }
 
 async function findWorkspaceRoot(startPath: string): Promise<string> {
