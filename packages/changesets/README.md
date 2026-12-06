@@ -46,6 +46,7 @@ continue to use `.changeset`; no separate EXM changeset directory is introduced.
   `<package-name>@<version>` in workspaces and `v<version>` for a single root package.
 - Failures return a nonzero exit code. Successful publications before a failed
   dependency group still receive tags/events before the failure is returned.
+  A retry recovers missing tags for already published versions without reuploading.
   Existing local/remote tags do not generate duplicate events.
 
 Changesets `ignore` and private-package tagging configuration are respected.

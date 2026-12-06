@@ -29,12 +29,16 @@ export async function getPublishPlan(workspace: Workspace): Promise<PublishPlan>
   const pre = await readPreState(workspace.packages.rootDir);
   const remote = new NpmRegistryFetchRemoteClient();
   const releases: Release[] = [];
+  const pendingTags: TagRelease[] = [];
   for (const [name, extension] of workspace.extensions) {
     const url = createExmPackageMetadataUrl(extension.registry, extension.extensionId);
     const raw = await remote.readJson(url, extension.pkg.dir);
     const metadata = raw === undefined ? undefined : normalizeExmPackageMetadata(raw, extension.extensionId, url);
     const version = extension.pkg.packageJson.version;
-    if (metadata?.versions[version]) continue;
+    if (metadata?.versions[version]) {
+      pendingTags.push({ kind: 'tag-only', name, version });
+      continue;
+    }
     const published = Object.keys(metadata?.versions ?? {});
     const onlyPre = published.length > 0 && published.every((value) => parseVersion(value)?.prerelease[0] === pre?.tag);
     releases.push({
@@ -46,12 +50,13 @@ export async function getPublishPlan(workspace: Workspace): Promise<PublishPlan>
     });
   }
   if (workspace.config.privatePackages.tag) {
-    const uploading = new Set(releases.map((release) => release.name));
+    const uploading = new Set([...releases, ...pendingTags].map((release) => release.name));
     const tagOnly: TagRelease[] = workspace.packages.packages
       .filter((pkg) => pkg.packageJson.private && !!pkg.packageJson.version && !workspace.config.ignore.includes(pkg.packageJson.name) && !uploading.has(pkg.packageJson.name))
       .map((pkg) => ({ kind: 'tag-only', name: pkg.packageJson.name, version: pkg.packageJson.version }));
-    releases.push(...await getUntaggedReleases(workspace, tagOnly));
+    pendingTags.push(...tagOnly);
   }
+  releases.push(...await getUntaggedReleases(workspace, pendingTags));
   const dependents = getDependentsGraph(workspace.packages, {
     bumpVersionsWithWorkspaceProtocolOnly: workspace.config.bumpVersionsWithWorkspaceProtocolOnly,
     ignoreDevDependencies: true,

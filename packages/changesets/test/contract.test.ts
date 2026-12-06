@@ -283,21 +283,13 @@ describe('Changesets CLI 3 publication contracts', () => {
     expect(await f.git(['tag', '--list'])).toBe('');
   });
   it('reports failure and emits no success events when git tagging fails', async () => {
-    /// @case Publish tag-only private packages in a real Git repository with no usable committer identity.
-    /// @expect A failed git tag returns a nonzero CLI exit and names the failed tag without claiming any tag was created.
+    /// @case Publish real EXM archives while Git has no usable committer identity, then retry with a valid identity.
+    /// @expect Tag failure is reported without success events; retry creates the missing tags without reuploading published archives.
     const f = await fixture();
     await f.initializeGit();
-    for (const name of ['a', 'b']) {
-      const file = path.join(f.root, 'packages', name, 'package.json');
-      const manifest = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
-      delete manifest.vortex;
-      delete manifest.exm;
-      manifest.private = true;
-      await writeFile(file, JSON.stringify(manifest));
-    }
-    await writeFile(path.join(f.root, '.changeset/config.json'), JSON.stringify({ access: 'public', privatePackages: { version: true, tag: true } }));
+    await f.packed();
     const output = path.join(f.root, 'tag-failure.ndjson');
-    const result = await f.run(adapter, ['publish'], {
+    const result = await f.run(adapter, ['publish', '--from-pack-dir', 'exm-packed'], {
       CHANGESETS_OUTPUT: output,
       GIT_CONFIG_COUNT: '3',
       GIT_CONFIG_KEY_0: 'user.useConfigOnly',
@@ -313,7 +305,13 @@ describe('Changesets CLI 3 publication contracts', () => {
     expect(result.stderr).toContain('Failed to create git tag @fixture/a@1.0.0');
     expect(await events(output)).toEqual([]);
     expect(await f.git(['tag', '--list'])).toBe('');
-    expect(f.uploads).toEqual([]);
+    expect(f.uploads).toHaveLength(2);
+    const retryOutput = path.join(f.root, 'tag-retry.ndjson');
+    const retry = await f.run(adapter, ['publish'], { CHANGESETS_OUTPUT: retryOutput });
+    expect(retry.code, retry.stdout + retry.stderr).toBe(0);
+    expect(await events(retryOutput)).toHaveLength(2);
+    expect(await f.git(['tag', '--list'])).toBe('@fixture/a@1.0.0\n@fixture/b@1.0.0');
+    expect(f.uploads).toHaveLength(2);
   });
   it('rejects tampered archives before uploading or tagging', async () => {
     /// @case An archive changes after the pack job wrote its sha256 integrity.
