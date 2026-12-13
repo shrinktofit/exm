@@ -1,5 +1,11 @@
 # @bsgames/exm
 
+## 0.0.13
+
+### Patch Changes
+
+- c6d107f: Read extension identity only from static volix.extension.json during installation, preflight incoming Git identity with git show, and derive publication identity and version from the deployed JSON artifact. Validate only the metadata each operation consumes and never execute extension manifest modules. Move extension settings `exm.registry` and `exm.dependencies` into `volix.extension.json`. Projects without an extension manifest keep their EXM settings in `package.json`.
+
 ## 0.0.12
 
 ### Patch Changes
