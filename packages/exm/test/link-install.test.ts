@@ -1,3 +1,4 @@
+import { writeExtensionPackage } from './fixtures/extension-package.js';
 import { access, mkdir, mkdtemp, readFile, readlink, realpath, rm, symlink as fsSymlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -41,8 +42,8 @@ describe('installProjectExtensions link source', () => {
     const sourceRoot = path.join(workspace, 'sample-extension');
     await mkdir(projectRoot, { recursive: true });
     await mkdir(sourceRoot, { recursive: true });
-    await writeFile(path.join(sourceRoot, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
-    await writeFile(path.join(sourceRoot, 'package.json'), JSON.stringify({ name: 'sample-extension', vortex: { extensionId: 'test.sample' } }));
+    await writeExtensionPackage(path.join(sourceRoot, 'package.json'), { name: 'fixture' }, 'test.sample');
+    await writeExtensionPackage(path.join(sourceRoot, 'package.json'), { name: 'sample-extension' }, 'test.sample');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         dependencies: {
@@ -75,7 +76,7 @@ describe('installProjectExtensions link source', () => {
     await mkdir(projectRoot, { recursive: true });
     await mkdir(realSourceRoot, { recursive: true });
     await mkdir(path.dirname(sourceLinkRoot), { recursive: true });
-    await writeFile(path.join(realSourceRoot, 'package.json'), JSON.stringify({ name: 'cc-extension-text-field', vortex: { extensionId: 'test.text-field' } }));
+    await writeExtensionPackage(path.join(realSourceRoot, 'package.json'), { name: 'cc-extension-text-field' }, 'test.text-field');
     await fsSymlink(realSourceRoot, sourceLinkRoot, 'junction');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
@@ -106,9 +107,9 @@ describe('installProjectExtensions link source', () => {
     const sourceRoot = path.join(workspace, 'sample-extension');
     const targetPath = path.join(projectRoot, 'extensions', 'test.sample');
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), { name: 'fixture' }, 'test.sample');
     await mkdir(sourceRoot, { recursive: true });
-    await writeFile(path.join(sourceRoot, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+    await writeExtensionPackage(path.join(sourceRoot, 'package.json'), { name: 'fixture' }, 'test.sample');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         dependencies: {
@@ -143,9 +144,9 @@ describe('installProjectExtensions link source', () => {
     const localSourceRoot = path.join(workspace, 'local-extension');
     await mkdir(projectRoot, { recursive: true });
     await mkdir(sharedSourceRoot, { recursive: true });
-    await writeFile(path.join(sharedSourceRoot, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.shared' } }));
+    await writeExtensionPackage(path.join(sharedSourceRoot, 'package.json'), { name: 'fixture' }, 'test.shared');
     await mkdir(localSourceRoot, { recursive: true });
-    await writeFile(path.join(localSourceRoot, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.localOnly' } }));
+    await writeExtensionPackage(path.join(localSourceRoot, 'package.json'), { name: 'fixture' }, 'test.localOnly');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         dependencies: {
@@ -178,7 +179,7 @@ describe('installProjectExtensions link source', () => {
     const currentSpec = `link:${path.relative(projectRoot, sourceRoot)}`;
     await mkdir(projectRoot, { recursive: true });
     await mkdir(sourceRoot, { recursive: true });
-    await writeFile(path.join(sourceRoot, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.current' } }));
+    await writeExtensionPackage(path.join(sourceRoot, 'package.json'), { name: 'fixture' }, 'test.current');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         dependencies: {
@@ -211,7 +212,7 @@ describe('installProjectExtensions link source', () => {
     const projectRoot = path.join(workspace, 'project');
     const targetPath = path.join(projectRoot, 'extensions', 'test.sample');
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), { name: 'fixture' }, 'test.sample');
     await writeFile(path.join(targetPath, 'old.txt'), 'old install');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
@@ -227,13 +228,13 @@ describe('installProjectExtensions link source', () => {
         if (args[0] === 'clone') {
           const cloned = args.at(-1)!;
           await mkdir(cloned, { recursive: true });
-          await writeFile(path.join(cloned, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+          await writeExtensionPackage(path.join(cloned, 'package.json'), { name: 'fixture' }, 'test.sample');
         }
         expect(file).toBe('git');
         (calls as string[][]).push([...args]);
 
         if (args[0] === 'show') {
-          return JSON.stringify({ vortex: { extensionId: 'test.sample' } });
+          return JSON.stringify({ id: 'test.sample' });
         }
 
         if (args[0] === 'rev-parse') {
@@ -293,13 +294,13 @@ describe('installProjectExtensions link source', () => {
         if (args[0] === 'clone') {
           const cloned = args.at(-1)!;
           await mkdir(cloned, { recursive: true });
-          await writeFile(path.join(cloned, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+          await writeExtensionPackage(path.join(cloned, 'package.json'), { name: 'fixture' }, 'test.sample');
         }
         expect(file).toBe('git');
         (calls as string[][]).push([...args]);
 
         if (args[0] === 'show') {
-          return JSON.stringify({ vortex: { extensionId: 'test.sample' } });
+          return JSON.stringify({ id: 'test.sample' });
         }
 
         if (args[0] === 'rev-parse') {
@@ -319,13 +320,13 @@ describe('installProjectExtensions link source', () => {
     expect(calls).toEqual([
       ['clone', '--no-checkout', 'https://github.com/feb/example.git', expect.any(String)],
       ['fetch', '--depth=1', 'origin', 'main'],
-      ['show', 'FETCH_HEAD:package.json'],
+      ['show', 'FETCH_HEAD:volix.extension.json'],
       ['checkout', '--force', 'FETCH_HEAD'],
       ['rev-parse', 'HEAD'],
     ]);
     expect(lockContent.extensions['test.sample']?.spec).toBe('https://github.com/feb/example.git#main');
     expect(lockContent.extensions['test.sample']?.resolution?.commit).toBe(resolvedCommit);
-    expect(JSON.parse(await readFile(path.join(targetPath, 'package.json'), 'utf8')).vortex.extensionId).toBe('test.sample');
+    expect(JSON.parse(await readFile(path.join(targetPath, 'volix.extension.json'), 'utf8')).id).toBe('test.sample');
   });
 
   it('should adopt an existing unmanaged link target when it matches the current spec', async () => {
@@ -335,7 +336,7 @@ describe('installProjectExtensions link source', () => {
     const sourceRoot = path.join(workspace, 'sample-extension');
     await mkdir(projectRoot, { recursive: true });
     await mkdir(sourceRoot, { recursive: true });
-    await writeFile(path.join(sourceRoot, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+    await writeExtensionPackage(path.join(sourceRoot, 'package.json'), { name: 'fixture' }, 'test.sample');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         dependencies: {
@@ -372,7 +373,7 @@ describe('installProjectExtensions link source', () => {
     const sourceRoot = path.join(workspace, 'sample-extension');
     await mkdir(projectRoot, { recursive: true });
     await mkdir(sourceRoot, { recursive: true });
-    await writeFile(path.join(sourceRoot, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+    await writeExtensionPackage(path.join(sourceRoot, 'package.json'), { name: 'fixture' }, 'test.sample');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         dependencies: {
@@ -396,9 +397,9 @@ describe('installProjectExtensions link source', () => {
     const nextSourceRoot = path.join(workspace, 'next-extension');
     await mkdir(projectRoot, { recursive: true });
     await mkdir(sourceRoot, { recursive: true });
-    await writeFile(path.join(sourceRoot, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+    await writeExtensionPackage(path.join(sourceRoot, 'package.json'), { name: 'fixture' }, 'test.sample');
     await mkdir(nextSourceRoot, { recursive: true });
-    await writeFile(path.join(nextSourceRoot, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+    await writeExtensionPackage(path.join(nextSourceRoot, 'package.json'), { name: 'fixture' }, 'test.sample');
     const writePackageJson = async (sourcePath: string): Promise<void> => {
       await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
         exm: {

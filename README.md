@@ -1,6 +1,6 @@
 # exm
 
-`exm` is a small Cocos Creator extension manager. It installs project extensions into the fixed `extensions/` directory and publishes pnpm-deployed extension artifacts through an exm registry server.
+`exm` is a small extension manager. It installs project extensions into the fixed `extensions/` directory and publishes pnpm-deployed extension artifacts through an exm registry server.
 
 ## Development
 
@@ -15,7 +15,9 @@ pnpm exec eslint packages/exm/src/*.ts packages/exm/src/**/*.ts packages/exm/tes
 
 ## Installing Extensions
 
-Add exm config to the Cocos Creator project `package.json`. The registry is the public exm registry server URL:
+For an extension, put the entire `exm` object in `volix.extension.json`. EXM reads `exm.registry` and `exm.dependencies` from that file and ignores any `package.json#exm` in the same directory. Projects without an extension manifest, such as games, keep `exm` in `package.json`.
+
+`exm.dependencies` specifies what EXM installs. The editor uses `extensionDependencies` separately to determine activation order. The following example shows the shared settings for installation.
 
 ```json
 {
@@ -41,13 +43,13 @@ exm i
 Useful install commands:
 
 ```bash
-exm init              # add package.json#exm if missing
+exm init              # add exm to the extension manifest or project package.json
 exm init --local      # add exm.local.yaml if missing
 exm i -C path/to/project
 exm update
 ```
 
-Dependency keys are the extensions' manifest `vortex.extensionId` values. Registry dependencies contain only a semver version or range; `link:`, `git+` and `npm:` select explicit alternative sources. EXM checks that the source manifest declares the exact dependency ID, including case.
+Dependency keys are the extensions' `volix.extension.json#id` values. Registry dependencies contain only a semver version or range; `link:`, `git+` and `npm:` select explicit alternative sources. EXM reads only the static `volix.extension.json` and checks that it declares the exact dependency ID, including case. Installation and linking require only a valid `id`; EXM does not validate editor-only fields or read extension identity from `package.json`. JavaScript and TypeScript manifest modules are never executed or accepted as a substitute.
 
 IDs contain ASCII letters, digits, hyphens and dots, with at least two dot-separated segments. Each segment starts with a letter and cannot end in a hyphen. IDs are case-sensitive; uppercase letters are allowed.
 
@@ -65,23 +67,32 @@ For copied registry and `npm:` installs, `exm` records local installed artifact 
 
 For deploying and publishing, use pnpm 12.2 or newer within the pnpm 12 series and pin it using `packageManager` in the workspace root `package.json`. EXM invokes modern `pnpm deploy --prod` with the hoisted node linker so published dependencies use a flat, portable directory layout. It does not enable legacy deployment or require workspace injection. The `pm` prefix selects the built-in command even when the workspace has its own `deploy` script. Keep `forceLegacyDeploy` disabled in the target workspace. Build the extension and its workspace dependencies before deployment.
 
-`exm publish` reads the exm registry server from `package.json#exm.registry`, unless `--registry` is provided. It still deploys and packs locally, but the registry server owns artifact upload and package metadata updates.
+`exm publish` reads `exm.registry` from the deployed `volix.extension.json` unless you pass `--registry`. It still deploys and packs locally, but the registry server owns artifact upload and package metadata updates.
 
-Publishing uses `vortex.extensionId` as the registry identity. The source package name selects the pnpm workspace package and is preserved in the artifact:
+Publishing uses the deployed `volix.extension.json#id` as the registry identity and its `version` as the release version. The source package name selects the pnpm workspace package and is preserved in the artifact:
+
+Source `package.json`:
 
 ```json
 {
   "name": "@org/source-package",
-  "vortex": {
-    "extensionId": "org.some-extension"
-  },
+  "files": ["dist", "volix.extension.json"]
+}
+```
+
+Deployed `volix.extension.json`:
+
+```json
+{
+  "id": "org.some-extension",
+  "version": "1.2.3",
   "exm": {
     "registry": "https://exm.example/"
   }
 }
 ```
 
-Every extension must declare `vortex.extensionId`. The removed `exm.registryPackageName` and `exm.extensionId` fields are rejected when deploying or publishing. EXM does not derive the ID from `name` or rewrite `name` in the generated artifact.
+The deployment must include `volix.extension.json`. Publishing reads its `id` and semver `version` once and does not read or execute the source extension manifest. Both `exm deploy` and `exm publish` reject `exm.registryPackageName` and `exm.extensionId` in the source `package.json`. EXM does not derive the ID from `name` or rewrite `name` in the generated artifact.
 
 From either the workspace root or the target package root:
 
@@ -96,7 +107,7 @@ Use `--dry-run` to validate the package and print the planned remote URLs withou
 
 ### Migrating existing projects
 
-Publish each extension under its manifest ID, remove the two old publishing fields, and change project dependency keys to those IDs. Replace `exm:@org/package@^1.0.0` with `^1.0.0`. Update local override keys and any paths that refer to EXM-managed directories.
+Move extension metadata into a static `volix.extension.json`, include it in deployment, and remove old `volix.manifest.*` modules. Move the extension’s `exm` object, including `registry` and `dependencies`, from `package.json` into that manifest. Publish each extension under its JSON manifest ID, remove the two old publishing fields, and change project dependency keys to those IDs. Replace `exm:@org/package@^1.0.0` with `^1.0.0`. Update local override keys and any paths that refer to EXM-managed directories.
 
 Old registry names are not aliases for extension IDs. Existing artifacts must be published under the new identity before a registry installation can succeed. Remove obsolete lock entries and regenerate them after publication; do not reuse an old artifact's integrity for a changed manifest. With a local override, installation generates `exm-lock.local.yaml` instead of the shared registry lock.
 

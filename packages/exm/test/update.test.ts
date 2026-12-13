@@ -1,3 +1,4 @@
+import { writeExtensionPackage } from './fixtures/extension-package.js';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -47,7 +48,7 @@ describe('updateProjectExtensions', () => {
     const projectRoot = path.join(workspace, 'project');
     const targetPath = path.join(projectRoot, 'extensions', 'test.sample');
     await mkdir(path.join(targetPath, '.git'), { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), { name: 'fixture' }, 'test.sample');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         dependencies: {
@@ -62,13 +63,13 @@ describe('updateProjectExtensions', () => {
         if (args[0] === 'clone') {
           const cloned = args.at(-1)!;
           await mkdir(cloned, { recursive: true });
-          await writeFile(path.join(cloned, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+          await writeExtensionPackage(path.join(cloned, 'package.json'), { name: 'fixture' }, 'test.sample');
         }
         expect(file).toBe('git');
         (calls as string[][]).push([...args]);
 
         if (args[0] === 'show') {
-          return JSON.stringify({ vortex: { extensionId: 'test.sample' } });
+          return JSON.stringify({ id: 'test.sample' });
         }
 
         if (args[0] === 'rev-parse') {
@@ -95,7 +96,7 @@ describe('updateProjectExtensions', () => {
     ]);
     expect(calls).toEqual([
       ['fetch'],
-      ['show', '@{upstream}:package.json'],
+      ['show', '@{upstream}:volix.extension.json'],
       ['merge', '--ff-only', '@{upstream}'],
       ['rev-parse', 'HEAD'],
     ]);
@@ -108,7 +109,7 @@ describe('updateProjectExtensions', () => {
     const projectRoot = path.join(workspace, 'project');
     const targetPath = path.join(projectRoot, 'extensions', 'test.sample');
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), { name: 'fixture' }, 'test.sample');
     await writeFile(path.join(targetPath, 'old.txt'), 'old install');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
@@ -124,13 +125,13 @@ describe('updateProjectExtensions', () => {
         if (args[0] === 'clone') {
           const cloned = args.at(-1)!;
           await mkdir(cloned, { recursive: true });
-          await writeFile(path.join(cloned, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+          await writeExtensionPackage(path.join(cloned, 'package.json'), { name: 'fixture' }, 'test.sample');
         }
         expect(file).toBe('git');
         (calls as string[][]).push([...args]);
 
         if (args[0] === 'show') {
-          return JSON.stringify({ vortex: { extensionId: 'test.sample' } });
+          return JSON.stringify({ id: 'test.sample' });
         }
 
         if (args[0] === 'rev-parse') {
@@ -171,7 +172,7 @@ describe('updateProjectExtensions', () => {
     const projectRoot = path.join(workspace, 'project');
     const targetPath = path.join(projectRoot, 'extensions', 'test.sample');
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), { name: 'fixture' }, 'test.sample');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         dependencies: {},
@@ -199,12 +200,12 @@ describe('updateProjectExtensions', () => {
         if (args[0] === 'clone') {
           const cloned = args.at(-1)!;
           await mkdir(cloned, { recursive: true });
-          await writeFile(path.join(cloned, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+          await writeExtensionPackage(path.join(cloned, 'package.json'), { name: 'fixture' }, 'test.sample');
         }
         expect(file).toBe('git');
 
         if (args[0] === 'show') {
-          return JSON.stringify({ vortex: { extensionId: 'test.sample' } });
+          return JSON.stringify({ id: 'test.sample' });
         }
 
         if (args[0] === 'rev-parse') {
@@ -243,7 +244,7 @@ describe('updateProjectExtensions', () => {
     const currentSpec = `link:${path.relative(projectRoot, sourceRoot)}`;
     await mkdir(projectRoot, { recursive: true });
     await mkdir(sourceRoot, { recursive: true });
-    await writeFile(path.join(sourceRoot, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.current' } }));
+    await writeExtensionPackage(path.join(sourceRoot, 'package.json'), { name: 'fixture' }, 'test.current');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         dependencies: {
@@ -277,7 +278,7 @@ describe('updateProjectExtensions', () => {
     const projectRoot = path.join(workspace, 'project');
     const targetPath = path.join(projectRoot, 'extensions', 'test.sample');
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), { name: 'fixture' }, 'test.sample');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         dependencies: {
@@ -303,13 +304,13 @@ describe('updateProjectExtensions', () => {
         if (args[0] === 'clone') {
           const cloned = args.at(-1)!;
           await mkdir(cloned, { recursive: true });
-          await writeFile(path.join(cloned, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+          await writeExtensionPackage(path.join(cloned, 'package.json'), { name: 'fixture' }, 'test.sample');
         }
         expect(file).toBe('git');
         (calls as string[][]).push([...args]);
 
         if (args[0] === 'show') {
-          return JSON.stringify({ vortex: { extensionId: 'test.sample' } });
+          return JSON.stringify({ id: 'test.sample' });
         }
 
         if (args[0] === 'rev-parse') {
@@ -338,7 +339,7 @@ describe('updateProjectExtensions', () => {
     ]);
     expect(calls).toEqual([
       ['fetch'],
-      ['show', '@{upstream}:package.json'],
+      ['show', '@{upstream}:volix.extension.json'],
       ['merge', '--ff-only', '@{upstream}'],
       ['rev-parse', 'HEAD'],
     ]);
@@ -352,7 +353,7 @@ describe('updateProjectExtensions', () => {
     const projectRoot = path.join(workspace, 'project');
     const targetPath = path.join(projectRoot, 'extensions', 'test.sample');
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), { name: 'fixture' }, 'test.sample');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         dependencies: {
@@ -377,12 +378,12 @@ describe('updateProjectExtensions', () => {
         if (args[0] === 'clone') {
           const cloned = args.at(-1)!;
           await mkdir(cloned, { recursive: true });
-          await writeFile(path.join(cloned, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+          await writeExtensionPackage(path.join(cloned, 'package.json'), { name: 'fixture' }, 'test.sample');
         }
         expect(file).toBe('git');
 
         if (args[0] === 'show') {
-          return JSON.stringify({ vortex: { extensionId: 'test.sample' } });
+          return JSON.stringify({ id: 'test.sample' });
         }
 
         if (args[0] === 'rev-parse') {

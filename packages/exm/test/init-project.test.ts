@@ -13,6 +13,23 @@ afterEach(async () => {
 });
 
 describe('initProjectConfig', () => {
+  it('initializes the EXM block in the extension manifest only', async () => {
+    /// @case A publishable extension declares a registry but no install dependencies.
+    /// @expect Init adds an empty dependency map to the manifest and leaves npm metadata intact.
+    const projectRoot = await createTempProject({ name: 'tool' });
+    const configPath = path.join(projectRoot, 'volix.extension.json');
+    const original = await readFile(path.join(projectRoot, 'package.json'), 'utf8');
+    const manifest = { id: 'test.tool', version: '1.0.0', exm: { registry: 'https://registry.example/' } };
+    await writeFile(configPath, JSON.stringify(manifest));
+
+    expect(await initProjectConfig({ projectRoot })).toMatchObject({ configPath, status: 'updated' });
+    expect(parseJsonObject(await readFile(configPath, 'utf8'))).toEqual({
+      ...manifest, exm: { ...manifest.exm, dependencies: {} },
+    });
+    expect((await initProjectConfig({ projectRoot })).status).toBe('unchanged');
+    expect(await readFile(path.join(projectRoot, 'package.json'), 'utf8')).toBe(original);
+  });
+
   it('should initialize package.json exm config', async () => {
     /// @case
     /// 1. A project package.json has no exm field.

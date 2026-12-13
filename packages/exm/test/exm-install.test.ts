@@ -1,3 +1,4 @@
+import { writeExtensionPackage } from './fixtures/extension-package.js';
 import { access, lstat, mkdir, mkdtemp, readFile, rm, symlink as fsSymlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -215,11 +216,10 @@ describe('installProjectExtensions exm registry source', () => {
     const projectRoot = path.join(workspace, 'project');
     const targetPath = path.join(projectRoot, 'extensions', 'test.company-tool');
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), {
       name: 'test.company-tool',
-      vortex: { extensionId: 'test.company-tool' },
       version: '1.2.3',
-    }));
+    }, 'test.company-tool');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         registry: 'https://registry.example.com/exm/',
@@ -338,11 +338,10 @@ describe('installProjectExtensions exm registry source', () => {
     const projectRoot = path.join(workspace, 'project');
     const targetPath = path.join(projectRoot, 'extensions', 'test.company-tool');
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), {
       name: 'test.company-tool',
-      vortex: { extensionId: 'test.company-tool' },
       version: '1.2.2',
-    }));
+    }, 'test.company-tool');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         registry: 'https://registry.example.com/exm/',
@@ -419,7 +418,7 @@ describe('installProjectExtensions exm registry source', () => {
       projectRoot,
       registry: createExmRegistry(client),
       cacheRoot: path.join(workspace, 'cache'),
-    })).rejects.toThrow('requires package.json exm.registry');
+    })).rejects.toThrow('requires exm.registry');
     expect(client.requests).toEqual([]);
     expect(client.lockedRequests).toEqual([]);
   });
@@ -435,11 +434,10 @@ describe('installProjectExtensions exm registry source', () => {
     const projectRoot = path.join(workspace, 'project');
     const targetPath = path.join(projectRoot, 'extensions', 'test.company-tool');
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), {
       name: 'test.company-tool',
-      vortex: { extensionId: 'test.company-tool' },
       version: '1.2.3',
-    }));
+    }, 'test.company-tool');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         registry: 'https://registry.example.com/exm/',
@@ -515,11 +513,10 @@ describe('updateProjectExtensions exm registry source', () => {
     const projectRoot = path.join(workspace, 'project');
     const targetPath = path.join(projectRoot, 'extensions', 'test.company-tool');
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), {
       name: 'test.company-tool',
-      vortex: { extensionId: 'test.company-tool' },
       version: '1.2.3',
-    }));
+    }, 'test.company-tool');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         registry: 'https://registry.example.com/exm/',
@@ -574,11 +571,10 @@ describe('updateProjectExtensions exm registry source', () => {
     const projectRoot = path.join(workspace, 'project');
     const targetPath = path.join(projectRoot, 'extensions', 'test.company-tool');
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), {
       name: 'test.company-tool',
-      vortex: { extensionId: 'test.company-tool' },
       version: '1.2.3',
-    }));
+    }, 'test.company-tool');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         registry: 'https://registry.example.com/exm/',
@@ -718,11 +714,10 @@ class FakeExmRegistryClient implements ExmRegistryClient {
 
   public async extract(resolved: ResolvedExmRegistryExtension, targetPath: string): Promise<void> {
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), {
       name: resolved.packageName,
-      vortex: { extensionId: 'test.company-tool' },
       version: resolved.version,
-    }));
+    }, 'test.company-tool');
   }
 }
 

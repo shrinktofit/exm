@@ -1,3 +1,4 @@
+import { writeExtensionPackage } from './fixtures/extension-package.js';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -240,11 +241,10 @@ class FakeNpmPackageClient implements NpmPackageClient {
   public async extract(resolved: ResolvedNpmExtension, targetPath: string, projectRoot: string): Promise<void> {
     this.extracts.push({ resolved, targetPath, projectRoot });
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), {
       name: resolved.packageName,
-      vortex: { extensionId: 'test.company-tool' },
       version: resolved.version,
-    }));
+    }, 'test.company-tool');
   }
 }
 

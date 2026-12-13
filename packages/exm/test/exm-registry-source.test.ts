@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { writeExtensionPackage } from './fixtures/extension-package.js';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -108,7 +109,7 @@ describe('ExmRegistrySource', () => {
     });
   });
 
-  it('should require package.json exm.registry for exm registry specs', async () => {
+  it('should require exm.registry for exm registry specs', async () => {
     /// @case
     /// 1. A project requests an exm registry dependency without configuring exm.registry.
     /// 2. exm resolves the dependency.
@@ -123,7 +124,7 @@ describe('ExmRegistrySource', () => {
     await expect(source.resolve({
       id: 'test.company-tool',
       spec: '^1.2.0',
-    }, context)).rejects.toThrow('requires package.json exm.registry');
+    }, context)).rejects.toThrow('requires exm.registry');
   });
 
   it('should materialize exm registry artifacts by extracting cache and copying to extensions', async () => {
@@ -298,11 +299,10 @@ class FakeExmRegistryClient implements ExmRegistryClient {
   public async extract(resolved: ResolvedExmRegistryExtension, targetPath: string, projectRoot: string): Promise<void> {
     this.extracts.push({ resolved, targetPath, projectRoot });
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), {
       name: resolved.packageName,
-      vortex: { extensionId: 'test.company-tool' },
       version: resolved.version,
-    }));
+    }, 'test.company-tool');
   }
 }
 

@@ -1,5 +1,5 @@
-import path from 'node:path';
-import { isJsonObject, readJsonObject } from './package-json.js';
+import { join } from 'node:path';
+import { readJsonObject } from './package-json.js';
 import type { JsonObject } from './package-json.js';
 
 const extensionIdPattern = /^[A-Za-z](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/u;
@@ -13,16 +13,18 @@ export function validateExtensionId(value: unknown, label = 'extensionId'): asse
   }
 }
 
-export function readManifestExtensionId(manifest: JsonObject, label: string): string {
-  const id = isJsonObject(manifest.vortex) ? manifest.vortex.extensionId : undefined;
-  validateExtensionId(id, `${label} vortex.extensionId`);
-  return id;
+export function assertExtensionManifestIdentity(manifest: JsonObject, expectedId: string, label: string): void {
+  const { id } = manifest;
+  validateExtensionId(id, `${label}.id`);
+  if (id !== expectedId) {
+    throw new Error(`Extension identity mismatch at ${label}: expected '${expectedId}', found '${id}'`);
+  }
+}
+
+export function readExtensionManifestData(directory: string): Promise<JsonObject> {
+  return readJsonObject(join(directory, 'volix.extension.json'));
 }
 
 export async function assertExtensionIdentity(directory: string, expectedId: string): Promise<void> {
-  const file = path.join(directory, 'package.json');
-  const id = readManifestExtensionId(await readJsonObject(file), file);
-  if (id !== expectedId) {
-    throw new Error(`Extension identity mismatch at ${file}: expected '${expectedId}', found '${id}'`);
-  }
+  assertExtensionManifestIdentity(await readExtensionManifestData(directory), expectedId, join(directory, 'volix.extension.json'));
 }

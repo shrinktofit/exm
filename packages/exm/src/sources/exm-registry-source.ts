@@ -532,10 +532,10 @@ async function parseLockedExmRegistrySpecifier(extensionId: string, spec: string
 
 function readRequiredRegistry(value: string | undefined, spec: string): string {
   if (value === undefined) {
-    throw new Error(`exm registry dependency source "${spec}" requires package.json exm.registry`);
+    throw new Error(`exm registry dependency source "${spec}" requires exm.registry`);
   }
 
-  return normalizeExmRegistryUrl(value, 'package.json exm.registry');
+  return normalizeExmRegistryUrl(value, 'exm.registry');
 }
 
 function createExmCacheKey(resolved: ResolvedExmRegistryExtension): string {

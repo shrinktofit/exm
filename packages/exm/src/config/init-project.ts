@@ -3,8 +3,8 @@ import path from 'node:path';
 import process from 'node:process';
 import { parse, stringify } from 'yaml';
 import { pathExists } from '../fs/path.js';
-import { EXM_LOCAL_FILE, readDependencies } from './project-config.js';
-import { isJsonObject, readJsonObject, writeJsonObject } from './package-json.js';
+import { EXM_LOCAL_FILE, readDependencies, readProjectDocument } from './project-config.js';
+import { isJsonObject, writeJsonObject } from './package-json.js';
 import type { JsonObject, JsonValue } from './package-json.js';
 
 export type InitProjectConfigStatus = 'initialized' | 'updated' | 'unchanged';
@@ -30,29 +30,25 @@ export async function initProjectConfig(
     return await initLocalConfig(projectRoot);
   }
 
-  return await initPackageConfig(projectRoot);
+  return await initSharedConfig(projectRoot);
 }
 
-async function initPackageConfig(
+async function initSharedConfig(
   projectRoot: string,
 ): Promise<InitProjectConfigResult> {
-  const packageJsonPath = path.join(projectRoot, 'package.json');
-  const packageJson = await readJsonObject(packageJsonPath);
-  const nextPackageJson: Record<string, JsonValue> = { ...packageJson };
-  const currentExm = packageJson.exm;
-  const initialExm = currentExm === undefined;
-  const exm = normalizeExmConfig(currentExm, 'package.json exm field');
+  const { configPath, data } = await readProjectDocument(projectRoot);
+  const initialExm = data.exm === undefined;
+  const exm = normalizeExmConfig(data.exm, `${path.basename(configPath)} exm field`);
   const nextExm = applyInitDefaults(exm);
   const changed = initialExm || !jsonEquals(exm, nextExm);
 
   if (changed) {
-    nextPackageJson.exm = nextExm;
-    await writeJsonObject(packageJsonPath, nextPackageJson);
+    await writeJsonObject(configPath, { ...data, exm: nextExm });
   }
 
   return {
     projectRoot,
-    configPath: packageJsonPath,
+    configPath,
     local: false,
     status: getInitStatus(initialExm, changed),
   };
@@ -61,7 +57,7 @@ async function initPackageConfig(
 async function initLocalConfig(
   projectRoot: string,
 ): Promise<InitProjectConfigResult> {
-  await readJsonObject(path.join(projectRoot, 'package.json'));
+  await readProjectDocument(projectRoot);
 
   const localPath = path.join(projectRoot, EXM_LOCAL_FILE);
   const exists = await pathExists(localPath);
