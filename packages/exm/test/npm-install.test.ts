@@ -1,3 +1,4 @@
+import { writeExtensionPackage } from './fixtures/extension-package.js';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -196,11 +197,10 @@ describe('installProjectExtensions npm source', () => {
     const projectRoot = path.join(workspace, 'project');
     const targetPath = path.join(projectRoot, 'extensions', 'test.company-tool');
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), {
       name: '@company/tool',
-      vortex: { extensionId: 'test.company-tool' },
       version: '1.2.3',
-    }));
+    }, 'test.company-tool');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         dependencies: {
@@ -254,11 +254,10 @@ describe('installProjectExtensions npm source', () => {
     const projectRoot = path.join(workspace, 'project');
     const targetPath = path.join(projectRoot, 'extensions', 'test.company-tool');
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), {
       name: '@company/tool',
-      vortex: { extensionId: 'test.company-tool' },
       version: '1.2.2',
-    }));
+    }, 'test.company-tool');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         dependencies: {
@@ -327,11 +326,10 @@ describe('updateProjectExtensions npm source', () => {
     const projectRoot = path.join(workspace, 'project');
     const targetPath = path.join(projectRoot, 'extensions', 'test.company-tool');
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), {
       name: '@company/tool',
-      vortex: { extensionId: 'test.company-tool' },
       version: '1.2.3',
-    }));
+    }, 'test.company-tool');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         dependencies: {
@@ -385,11 +383,10 @@ describe('updateProjectExtensions npm source', () => {
     const projectRoot = path.join(workspace, 'project');
     const targetPath = path.join(projectRoot, 'extensions', 'test.company-tool');
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), {
       name: '@company/tool',
-      vortex: { extensionId: 'test.company-tool' },
       version: '1.2.3',
-    }));
+    }, 'test.company-tool');
     await writeFile(path.join(projectRoot, 'package.json'), JSON.stringify({
       exm: {
         dependencies: {
@@ -509,11 +506,10 @@ class FakeNpmPackageClient implements NpmPackageClient {
 
   public async extract(resolved: ResolvedNpmExtension, targetPath: string): Promise<void> {
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), {
       name: resolved.packageName,
-      vortex: { extensionId: 'test.company-tool' },
       version: resolved.version,
-    }));
+    }, 'test.company-tool');
   }
 }
 

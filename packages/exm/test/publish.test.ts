@@ -1,3 +1,4 @@
+import { writeExtensionPackage } from './fixtures/extension-package.js';
 import { access, link, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -170,9 +171,9 @@ describe('publishExtensionPackage', () => {
     expect(registryClient.tarballPackageJson?.name).toBe('@feb/extension-sample');
   });
 
-  it('should use a command-line registry override instead of package.json exm.registry', async () => {
+  it('should use a command-line registry override instead of volix.extension.json exm.registry', async () => {
     /// @case
-    /// 1. A package declares one exm.registry in package.json.
+    /// 1. The deployed extension declares exm.registry in volix.extension.json.
     /// 2. exm publish receives a different registry option from the command line.
     /// @expect
     /// Publishing sends the request to the command-line registry after URL normalization.
@@ -196,12 +197,12 @@ describe('publishExtensionPackage', () => {
     expect(registryClient.plans[0]?.packageName).toBe('test.extension');
   });
 
-  it('should allow a command-line registry when package.json has no exm.registry', async () => {
+  it('should allow a command-line registry when the extension manifest has no exm.registry', async () => {
     /// @case
-    /// 1. The target package does not declare package.json exm.registry.
+    /// 1. The target package does not declare volix.extension.json exm.registry.
     /// 2. exm publish receives a registry option from the command line.
     /// @expect
-    /// Publishing uses the command-line registry and does not require package-level registry config.
+    /// Publishing uses the command-line registry and does not require a registry in the extension manifest.
     const { packageRoot } = await createWorkspace('@feb/extension-sample', { registry: false });
     const fake = createFakePublishCommands('@feb/extension-sample', '1.2.3');
     const registryClient = new FakeRegistryPublishClient();
@@ -222,7 +223,7 @@ describe('publishExtensionPackage', () => {
   it('should reject an invalid command-line registry override', async () => {
     /// @case
     /// 1. exm publish receives a non-http registry option from the command line.
-    /// 2. The target package otherwise has a valid package.json exm.registry.
+    /// 2. The target package otherwise has a valid volix.extension.json exm.registry.
     /// @expect
     /// Publishing rejects the command-line registry before contacting the registry server.
     const { packageRoot } = await createWorkspace('@feb/extension-sample');
@@ -282,9 +283,28 @@ describe('publishExtensionPackage', () => {
     expect(registryClient.publishes).toHaveLength(1);
   });
 
-  it('should require package.json exm.registry', async () => {
+  it('does not use a registry left in the npm package', async () => {
+    /// @case Only package.json declares a registry, and no CLI override is provided.
+    /// @expect Publication stops before contacting that registry.
+    const { packageRoot } = await createWorkspace('@feb/extension-sample', { registry: false });
+    await writePackageJson(packageRoot, {
+      name: '@feb/extension-sample',
+      version: '1.2.3',
+      exm: { registry: 'https://stale.example/' },
+    });
+    const registryClient = new FakeRegistryPublishClient();
+    await expect(publishExtensionPackage({
+      packageName: '@feb/extension-sample',
+      cwd: packageRoot,
+      commandRunner: createFakePublishCommands('@feb/extension-sample', '1.2.3').runner,
+      registryClient,
+    })).rejects.toThrow('volix.extension.json exm.registry is required');
+    expect(registryClient.publishes).toEqual([]);
+  });
+
+  it('should require volix.extension.json exm.registry', async () => {
     /// @case
-    /// 1. The target package does not declare package.json exm.registry.
+    /// 1. The target package does not declare volix.extension.json exm.registry.
     /// 2. exm publish runs after deployment.
     /// @expect
     /// Publishing fails before any registry server request.
@@ -297,7 +317,7 @@ describe('publishExtensionPackage', () => {
       cwd: packageRoot,
       commandRunner: fake.runner,
       registryClient,
-    })).rejects.toThrow('package.json exm.registry is required');
+    })).rejects.toThrow('volix.extension.json exm.registry is required');
     expect(registryClient.publishes).toEqual([]);
   });
 
@@ -496,20 +516,11 @@ async function createWorkspace(
 ): Promise<{ packageRoot: string; workspaceRoot: string }> {
   const workspaceRoot = await createTempWorkspaceRoot();
   const packageRoot = path.join(workspaceRoot, 'packages', 'extension');
-  const exm = {
-    ...(options.registry === false
-      ? {}
-      : {
-        registry: REGISTRY_URL,
-      }),
-  };
-  await writePackageJson(packageRoot, {
+  await writeExtensionPackage(path.join(packageRoot, 'package.json'), {
     name: packageName,
-    vortex: { extensionId: 'test.extension' },
     version: '1.2.3',
     private: true,
-    ...(Object.keys(exm).length === 0 ? {} : { exm }),
-  });
+  }, 'test.extension', options.registry === false ? undefined : { registry: REGISTRY_URL });
 
   return {
     packageRoot,
@@ -519,14 +530,10 @@ async function createWorkspace(
 
 async function createLoosePackage(packageName: string): Promise<string> {
   const packageRoot = await mkWorkspaceDirectory('exm-publish-loose-');
-  await writePackageJson(packageRoot, {
+  await writeExtensionPackage(path.join(packageRoot, 'package.json'), {
     name: packageName,
-    vortex: { extensionId: 'test.extension' },
     version: '1.2.3',
-    exm: {
-      registry: REGISTRY_URL,
-    },
-  });
+  }, 'test.extension', { registry: REGISTRY_URL });
 
   return packageRoot;
 }
@@ -547,15 +554,15 @@ async function mkWorkspaceDirectory(prefix: string): Promise<string> {
 
 async function writeDeployOutput(deployDir: string, packageName: string, version: string): Promise<void> {
   await mkdir(path.join(deployDir, 'node_modules', '@feb', 'runtime'), { recursive: true });
-  await writePackageJson(deployDir, {
+  const source = JSON.parse(await readFile(path.join(deployDir, '..', 'volix.extension.json'), 'utf8'));
+  await writeExtensionPackage(path.join(deployDir, 'package.json'), {
     name: packageName,
-    vortex: { extensionId: 'test.extension' },
     version,
     private: true,
     dependencies: {
       '@feb/runtime': '1.0.0',
     },
-  });
+  }, 'test.extension', source.exm);
   await writeFile(path.join(deployDir, 'index.js'), 'export {};\n');
   const runtimePath = path.join(deployDir, 'node_modules', '@feb', 'runtime', 'index.js');
   const runtimeLinkPath = path.join(deployDir, 'node_modules', '@feb', 'runtime', 'linked.js');

@@ -12,6 +12,39 @@ afterEach(async () => {
 });
 
 describe('loadProjectConfig', () => {
+  it('reads an extension registry and dependency ranges from volix.extension.json', async () => {
+    /// @case An extension depends on another extension and a stale npm field disagrees.
+    /// @expect The manifest supplies both the registry and dependencies, with local overrides last.
+    const projectRoot = await createTempProject({
+      exm: { registry: 'https://stale.example/', dependencies: { 'test.obsolete': '*' } },
+    });
+    await writeFile(path.join(projectRoot, 'volix.extension.json'), JSON.stringify({
+      id: 'test.tool',
+      version: '1.0.0',
+      exm: {
+        registry: 'https://extensions.example',
+        dependencies: { 'test.runtime': '^1.2.3', 'test.ui': '^2.0.0' },
+      },
+    }));
+    await writeFile(path.join(projectRoot, EXM_LOCAL_FILE), 'dependencies:\n  test.ui: link:../ui\n');
+    expect(await loadProjectConfig(projectRoot)).toEqual({
+      projectRoot,
+      registry: 'https://extensions.example/',
+      dependencies: { 'test.runtime': '^1.2.3', 'test.ui': 'link:../ui' },
+      usesLocalLock: true,
+    });
+  });
+
+  it('keeps extension dependencies separate from the editor activation graph', async () => {
+    /// @case The manifest only declares editor dependencies and the npm package has stale EXM data.
+    /// @expect The installer has no dependency or registry to use.
+    const projectRoot = await createTempProject({ exm: { dependencies: { 'test.old': '*' } } });
+    await writeFile(path.join(projectRoot, 'volix.extension.json'), JSON.stringify({
+      id: 'test.tool', version: '1.0.0', extensionDependencies: ['test.runtime'],
+    }));
+    expect(await loadProjectConfig(projectRoot)).toEqual({ projectRoot, dependencies: {}, usesLocalLock: false });
+  });
+
   it('should read exm dependencies from package.json', async () => {
     /// @case
     /// 1. A project declares exm dependencies in package.json.

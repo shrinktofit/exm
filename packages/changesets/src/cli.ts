@@ -1,20 +1,57 @@
 import process from 'node:process';
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { cac } from 'cac';
-import { loadWorkspace } from './workspace.js';
+import { readConfig } from '@changesets/config';
+import { getPackages } from '@manypkg/get-packages';
+import { loadWorkspace, parseExtensionManifest } from './workspace.js';
 import { getPublishPlan } from './publish-plan.js';
 import { pack } from './pack.js';
 import { publish } from './publish.js';
 
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
-  const command = argv[0];
+  const cliArgs = ['node', 'exm-changesets', ...argv];
+  const { args: [command], options } = cac()
+    .option('-h, --help', 'Show help')
+    .option('-v, --version', 'Show version')
+    .option('--snapshot [name]', 'Create a snapshot prerelease')
+    .option('--git-tag', 'Create local release tags')
+    .parse(cliArgs, { run: false });
   if (command !== 'publish-plan' && command !== 'pack' && command !== 'publish') {
+    const manifests = new Map<string, { filename: string; version: string; metadata: Record<string, unknown> }>();
+    if (command === 'version' && !options.help) {
+      const packages = await getPackages(process.cwd());
+      for (const pkg of packages.packages) {
+        const filename = path.join(pkg.dir, 'volix.extension.json');
+        if (!existsSync(filename)) continue;
+        const metadata = parseExtensionManifest(await readFile(filename, 'utf8'), filename);
+        manifests.set(pkg.packageJson.name, { filename, version: pkg.packageJson.version, metadata });
+      }
+      // Changesets takes the last option value and converts numeric snapshot tags to strings.
+      const value = Array.isArray(options.snapshot) ? options.snapshot.at(-1) : options.snapshot;
+      const snapshot = typeof value === 'number' ? String(value) : value;
+      if (manifests.size && !snapshot) {
+        const { config } = await readConfig(packages.rootDir, packages);
+        if (config?.commit) {
+          console.error('Set "commit": false in .changeset/config.json so package versions and volix.extension.json can be committed together.');
+          return 1;
+        }
+      }
+    }
     const result = spawnSync(process.execPath, [fileURLToPath(import.meta.resolve('@changesets/cli/bin.js')), ...argv], { stdio: 'inherit' });
     if (result.error) throw result.error;
     if (result.signal) process.kill(process.pid, result.signal);
+    if (result.status === 0 && manifests.size) {
+      for (const pkg of (await getPackages(process.cwd())).packages) {
+        const manifest = manifests.get(pkg.packageJson.name);
+        if (!manifest || manifest.version === pkg.packageJson.version) continue;
+        manifest.metadata.version = pkg.packageJson.version;
+        await writeFile(manifest.filename, JSON.stringify(manifest.metadata, undefined, 2) + '\n');
+      }
+    }
     return result.status ?? 1;
   }
   const cli = cac('exm-changesets');
@@ -48,10 +85,10 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     .option('--tag <name>', 'Unsupported npm-specific option')
     .action(async (options: { fromPackDir?: string; gitTag: boolean; otp?: string; tag?: string }) => {
       if (options.otp !== undefined || options.tag !== undefined) throw new Error('EXM does not support npm OTP or dist-tag overrides.');
-      exitCode = await publish(await loadWorkspace(process.cwd()), { fromPackDir: options.fromPackDir, gitTag: options.gitTag, output: process.env.CHANGESETS_OUTPUT });
+      exitCode = await publish(process.cwd(), { fromPackDir: options.fromPackDir, gitTag: options.gitTag, output: process.env.CHANGESETS_OUTPUT });
     });
   try {
-    cli.parse(['node', 'exm-changesets', ...argv], { run: false });
+    cli.parse(cliArgs, { run: false });
     await cli.runMatchedCommand();
     return exitCode;
   } catch (error) {

@@ -8,9 +8,10 @@ import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import { pack as packTar } from 'tar-fs';
 import { glob } from 'tinyglobby';
+import semver from 'semver';
 import { parse as parseYaml } from 'yaml';
 import { isJsonObject, readJsonObject } from '../config/package-json.js';
-import { assertExtensionIdentity, readManifestExtensionId } from '../config/extension-manifest.js';
+import { readExtensionManifestData, validateExtensionId } from '../config/extension-manifest.js';
 import { assertDirectory, assertPathInside, pathExists } from '../fs/path.js';
 import { createSha512IntegrityFromFile, normalizeExmRegistryUrl } from '../sources/exm-registry-source.js';
 import { loadNpmConfigOptions } from '../sources/npm-source.js';
@@ -109,16 +110,22 @@ interface NpmRegistryFetchModule {
 export async function deployExtensionPackage(
   options: DeployExtensionPackageOptions,
 ): Promise<DeployExtensionPackageResult> {
+  const { deployment } = await prepareDeployment(options);
+  return deployment;
+}
+
+async function prepareDeployment(
+  options: DeployExtensionPackageOptions,
+): Promise<{ deployment: DeployExtensionPackageResult; manifest: JsonObject }> {
   const packageName = validatePackageName(options.packageName);
   const cwd = path.resolve(options.cwd ?? process.cwd());
   const workspaceRoot = await findWorkspaceRoot(cwd);
   const packageRoot = await resolveWorkspacePackageRoot(workspaceRoot, packageName);
   const sourceManifest = await readJsonObject(path.join(packageRoot, 'package.json'));
-  const extensionId = readManifestExtensionId(sourceManifest, 'package.json');
   if (isJsonObject(sourceManifest.exm)) {
     for (const field of ['extensionId', 'registryPackageName']) {
       if (Object.hasOwn(sourceManifest.exm, field)) {
-        throw new Error(`package.json exm.${field} is no longer supported; use vortex.extensionId`);
+        throw new Error(`package.json exm.${field} is no longer supported; use volix.extension.json`);
       }
     }
   }
@@ -149,28 +156,35 @@ export async function deployExtensionPackage(
   });
 
   options.logger?.info('validate .deploy/package.json');
-  const deployedPackageJson = await validateDeployPackageJson(deployDir, packageName);
-  const version = readRequiredString(deployedPackageJson, 'version', '.deploy/package.json');
-  await assertExtensionIdentity(deployDir, extensionId);
+  await validateDeployPackageJson(deployDir, packageName);
+  const manifest = await readExtensionManifestData(deployDir);
+  const extensionId = manifest.id;
+  validateExtensionId(extensionId, '.deploy/volix.extension.json.id');
+  const version = readRequiredString(manifest, 'version', '.deploy/volix.extension.json');
+  if ((semver as { valid(version: string): string | null }).valid(version) === null) {
+    throw new Error('.deploy/volix.extension.json.version must be a semver version');
+  }
 
   return {
-    packageName,
-    sourcePackageName: packageName,
-    extensionId,
-    version,
-    packageRoot,
-    workspaceRoot,
-    deployDir,
+    deployment: {
+      packageName,
+      sourcePackageName: packageName,
+      extensionId,
+      version,
+      packageRoot,
+      workspaceRoot,
+      deployDir,
+    },
+    manifest,
   };
 }
 
 export async function publishExtensionPackage(
   options: PublishExtensionPackageOptions,
 ): Promise<PublishExtensionPackageResult> {
-  const deployment = await deployExtensionPackage(options);
+  const { deployment, manifest } = await prepareDeployment(options);
   const dryRun = options.dryRun ?? false;
-  const packageExm = await readPackageExmConfig(deployment.packageRoot);
-  const registry = resolvePublishRegistry(packageExm, options.registry);
+  const registry = publishRegistry(manifest, options.registry);
   const extensionId = deployment.extensionId;
   const registryClient = options.registryClient ?? new HttpExmRegistryPublishClient();
   const tempDir = await mkdtemp(path.join(tmpdir(), 'exm-publish-'));
@@ -303,22 +317,7 @@ function normalizePublishResult(value: unknown, request: ExmRegistryPublishPlanR
   };
 }
 
-async function readPackageExmConfig(packageRoot: string): Promise<Record<string, unknown> | undefined> {
-  const packageJson = await readJsonObject(path.join(packageRoot, 'package.json'));
-  const exm = packageJson.exm;
-
-  if (exm === undefined) {
-    return undefined;
-  }
-
-  if (!isJsonObject(exm)) {
-    throw new Error('package.json exm field must be an object');
-  }
-
-  return exm;
-}
-
-function resolvePublishRegistry(packageExm: Record<string, unknown> | undefined, registry: string | undefined): string {
+function publishRegistry(manifest: JsonObject, registry: string | undefined): string {
   if (registry !== undefined) {
     const trimmed = registry.trim();
 
@@ -329,13 +328,14 @@ function resolvePublishRegistry(packageExm: Record<string, unknown> | undefined,
     return normalizeExmRegistryUrl(trimmed, 'publish --registry');
   }
 
-  const packageRegistry = packageExm?.registry;
-
-  if (typeof packageRegistry !== 'string' || packageRegistry.length === 0) {
-    throw new Error('package.json exm.registry is required to publish to exm registry');
+  if (manifest.exm !== undefined && !isJsonObject(manifest.exm)) {
+    throw new TypeError('volix.extension.json exm field must be an object');
   }
-
-  return normalizeExmRegistryUrl(packageRegistry, 'package.json exm.registry');
+  const configured = manifest.exm?.registry;
+  if (typeof configured !== 'string' || configured.length === 0) {
+    throw new Error('volix.extension.json exm.registry is required to publish to exm registry');
+  }
+  return normalizeExmRegistryUrl(configured, 'volix.extension.json exm.registry');
 }
 
 async function validateDeployPackageJson(deployDir: string, packageName: string): Promise<JsonObject> {
@@ -468,8 +468,8 @@ function validatePackageName(packageName: string): string {
   return trimmed;
 }
 
-function readRequiredString(packageJson: JsonObject, key: string, label: string): string {
-  const value = packageJson[key];
+function readRequiredString(record: Readonly<Record<string, unknown>>, key: string, label: string): string {
+  const value = record[key];
 
   if (typeof value !== 'string' || value.length === 0) {
     throw new Error(`${label} must include a string ${key}`);

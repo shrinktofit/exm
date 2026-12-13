@@ -1,4 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 
 export type JsonValue = null | boolean | number | string | JsonObject | JsonArray;
 
@@ -14,19 +15,23 @@ export async function readJsonObject(path: string): Promise<JsonObject> {
   try {
     content = await readFile(path, 'utf8');
   } catch (error) {
-    throw new Error(`Failed to read package.json at ${path}`, { cause: error });
+    throw new Error(`Failed to read ${basename(path)} at ${path}`, { cause: error });
   }
 
+  return parseJsonObject(content, path);
+}
+
+export function parseJsonObject(content: string, label: string): JsonObject {
   let parsed: unknown;
 
   try {
     parsed = JSON.parse(content);
   } catch (error) {
-    throw new Error(`Invalid JSON in ${path}`, { cause: error });
+    throw new Error(`Invalid JSON in ${label}`, { cause: error });
   }
 
   if (!isJsonObject(parsed)) {
-    throw new Error(`Expected ${path} to contain a JSON object`);
+    throw new Error(`Expected ${label} to contain a JSON object`);
   }
 
   return parsed;

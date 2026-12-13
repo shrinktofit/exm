@@ -1,3 +1,4 @@
+import { writeExtensionPackage } from './fixtures/extension-package.js';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
@@ -148,7 +149,7 @@ describe('installProjectExtensions cache root', () => {
     const messages: string[] = [];
     await writeProject(projectRoot);
     await mkdir(path.join(projectRoot, 'extensions', 'test.sample'), { recursive: true });
-    await writeFile(path.join(projectRoot, 'extensions', 'test.sample', 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+    await writeExtensionPackage(path.join(projectRoot, 'extensions', 'test.sample', 'package.json'), { name: 'fixture' }, 'test.sample');
 
     await installProjectExtensions({
       projectRoot,
@@ -177,7 +178,7 @@ describe('installProjectExtensions cache root', () => {
     const messages: string[] = [];
     await writeProject(projectRoot);
     await mkdir(path.join(projectRoot, 'extensions', 'test.sample'), { recursive: true });
-    await writeFile(path.join(projectRoot, 'extensions', 'test.sample', 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+    await writeExtensionPackage(path.join(projectRoot, 'extensions', 'test.sample', 'package.json'), { name: 'fixture' }, 'test.sample');
     await saveExmLock(projectRoot, {
       lockFileVersion: 1,
       extensions: {
@@ -234,7 +235,7 @@ class RecordingSource implements ExtensionSource {
     this.cacheRoots.push(context.cacheRoot);
     const targetPath = path.join(context.installRoot, resolved.id);
     await mkdir(targetPath, { recursive: true });
-    await writeFile(path.join(targetPath, 'package.json'), JSON.stringify({ name: 'fixture', vortex: { extensionId: 'test.sample' } }));
+    await writeExtensionPackage(path.join(targetPath, 'package.json'), { name: 'fixture' }, 'test.sample');
 
     return {
       id: resolved.id,

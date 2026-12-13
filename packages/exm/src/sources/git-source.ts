@@ -3,8 +3,8 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rename, rm, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import { assertExtensionIdentity, readManifestExtensionId } from '../config/extension-manifest.js';
-import { isJsonObject } from '../config/package-json.js';
+import { assertExtensionIdentity, assertExtensionManifestIdentity } from '../config/extension-manifest.js';
+import { parseJsonObject } from '../config/package-json.js';
 import { assertDirectory, assertPathInside, createDirectoryLink, isSameRealPath, isSymbolicLinkPath, pathExists } from '../fs/path.js';
 import { elapsedMs, nowMs } from '../timing.js';
 import { withSupportedDependencySpecifiers } from './specifier-help.js';
@@ -243,22 +243,26 @@ async function ensureGitCheckout(
     ? ['fetch']
     : ['fetch', '--depth=1', 'origin', specifier.ref];
   await runCommand('git', fetchArgs, { cwd: checkoutPath });
-  const manifestPath = path.posix.join(specifier.subpath ?? '', 'package.json');
-  const label = `Git manifest ${revision}:${manifestPath}`;
-  const manifest: unknown = JSON.parse(String(await runCommand('git', ['show', `${revision}:${manifestPath}`], { cwd: checkoutPath })));
-  if (!isJsonObject(manifest)) {
-    throw new Error(`${label} must contain a JSON object`);
-  }
-  const incomingId = readManifestExtensionId(manifest, label);
-  if (incomingId !== extensionId) {
-    throw new Error(`Extension identity mismatch in ${label}: expected '${extensionId}', found '${incomingId}'`);
-  }
+  await checkIncomingGitIdentity(specifier, checkoutPath, revision, extensionId, runCommand);
   const checkoutArgs = specifier.ref === undefined
     ? ['merge', '--ff-only', revision]
     : ['checkout', '--force', revision];
   await runCommand('git', checkoutArgs, { cwd: checkoutPath });
 
   return await readGitHeadCommit(checkoutPath, runCommand);
+}
+
+async function checkIncomingGitIdentity(
+  specifier: GitSpecifier,
+  checkoutPath: string,
+  revision: string,
+  extensionId: string,
+  runCommand: RunCommand,
+): Promise<void> {
+  const manifestPath = path.posix.join(specifier.subpath ?? '', 'volix.extension.json');
+  const contents = await runCommand('git', ['show', `${revision}:${manifestPath}`], { cwd: checkoutPath });
+  const label = `${checkoutPath} ${revision}:${manifestPath}`;
+  assertExtensionManifestIdentity(parseJsonObject(String(contents), label), extensionId, label);
 }
 
 function stripGitPlusPrefix(spec: string): string {

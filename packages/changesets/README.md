@@ -1,8 +1,8 @@
 # EXM Changesets CLI
 
 Changesets CLI 3 wrapped with EXM publication. The CLI handles `publish-plan`,
-`pack` and `publish`; every other command is forwarded unchanged to the original
-Changesets CLI included as a runtime dependency.
+`pack` and `publish` and synchronizes extension manifests on `version`. It forwards
+other commands to the original Changesets CLI included as a runtime dependency.
 
 The Changesets@EXM Action uses the public `./cli` entry.
 
@@ -10,7 +10,7 @@ The Changesets@EXM Action uses the public `./cli` entry.
 
 The consumer only needs this package as its Changesets development tool. The
 `exm-changesets`, `changeset` and `changesets` binaries use the same wrapper. An
-extension keeps its normal `vortex.extensionId` and `exm.registry` fields.
+extension declares `id` and `exm.registry` in `volix.extension.json`.
 Registry authentication uses the existing npm configuration read by EXM.
 For private extensions, enable `privatePackages.version` in Changesets config.
 
@@ -28,9 +28,18 @@ build hooks or silently build extensions.
 
 ## Commands and contracts
 
-`init`, `add`, `version`, `status`, `pre` and other upstream commands retain
-their original arguments, stdio, environment, cwd and exit behavior. Both paths
-continue to use `.changeset`; no separate EXM changeset directory is introduced.
+`init`, `add`, `status`, `pre` and other forwarded commands retain their original
+arguments, stdio, environment, cwd and exit behavior.
+
+Before running `version`, the wrapper checks that each workspace package's
+`volix.extension.json`, if present, contains a JSON object. For regular releases,
+workspaces with extension manifests must set `commit` to `false` in
+`.changeset/config.json` (the default). Upstream automatic commits would run
+before manifest updates, so the wrapper rejects that configuration before
+changing files. `version --snapshot` disables automatic commits upstream and
+can run with either setting. After a successful `version`, the wrapper copies
+changed package versions into the corresponding manifests. Commit these updates
+together with the package versions and changelogs.
 
 - `publish-plan [-o|--output <file>]` emits `{ "version": 1, "plan": [...] }`.
   The plan contains dependency-ordered groups and the original publish/tag-only
@@ -41,6 +50,9 @@ continue to use `.changeset`; no separate EXM changeset directory is introduced.
 - `publish [--from-pack-dir <dir>] [--no-git-tag]` publishes to EXM. A packed
   publication validates and uploads those exact archive bytes without deploying
   again. Without packed input, EXM performs deployment and packaging.
+  In both cases the archive must match the workspace package name and version,
+  extension ID and registry before the CLI uploads it. The source extension
+  version must also match `package.json` before planning or recovering tags.
 - When `CHANGESETS_OUTPUT` is set, `publish` appends the original newline-delimited
   `git-tag` events with `tag` and `packageName`. Tags follow Changesets naming:
   `<package-name>@<version>` in workspaces and `v<version>` for a single root package.
@@ -51,7 +63,7 @@ continue to use `.changeset`; no separate EXM changeset directory is introduced.
 
 Changesets `ignore` and private-package tagging configuration are respected.
 Ordinary npm packages are never uploaded to EXM. Registry identity comes from
-`vortex.extensionId`, while plan names and output events retain the package name.
+`volix.extension.json#id`, while plan names and output events retain the package name.
 The original `access` and `tag` plan fields are retained for protocol compatibility;
 they do not configure EXM authorization or create npm distribution channels.
 EXM does not implement npm OTP, dist-tag overrides or provenance; npm-specific

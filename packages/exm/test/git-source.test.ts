@@ -1,3 +1,4 @@
+import { writeExtensionPackage } from './fixtures/extension-package.js';
 import { mkdir, mkdtemp, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -125,7 +126,7 @@ describe('GitExtensionSource', () => {
       (calls as string[][]).push([...args]);
 
       if (args[0] === 'show') {
-        return JSON.stringify({ vortex: { extensionId: 'test.sample' } });
+        return JSON.stringify({ id: 'test.sample' });
       }
 
       if (args[0] === 'rev-parse') {
@@ -139,7 +140,7 @@ describe('GitExtensionSource', () => {
       expect(args).toEqual(['clone', 'https://github.com/feb/example.git', expect.any(String)]);
       const cloned = args.at(-1)!;
       await mkdir(cloned, { recursive: true });
-      await writeFile(path.join(cloned, 'package.json'), JSON.stringify({ name: 'sample-extension', vortex: { extensionId: 'test.sample' } }));
+      await writeExtensionPackage(path.join(cloned, 'package.json'), { name: 'sample-extension' }, 'test.sample');
     });
 
     const resolved = await source.resolve({
@@ -181,7 +182,7 @@ describe('GitExtensionSource', () => {
       expect(file).toBe('git');
 
       if (args[0] === 'show') {
-        return JSON.stringify({ vortex: { extensionId: 'test.sample' } });
+        return JSON.stringify({ id: 'test.sample' });
       }
 
       if (args[0] === 'rev-parse') {
@@ -195,7 +196,7 @@ describe('GitExtensionSource', () => {
       expect(args.at(-1)).toBeTypeOf('string');
       const cloned = args.at(-1)!;
       await mkdir(cloned, { recursive: true });
-      await writeFile(path.join(cloned, 'package.json'), JSON.stringify({ name: 'sample-extension', vortex: { extensionId: 'test.sample' } }));
+      await writeExtensionPackage(path.join(cloned, 'package.json'), { name: 'sample-extension' }, 'test.sample');
     });
 
     const resolved = await source.resolve({
@@ -234,7 +235,7 @@ describe('GitExtensionSource', () => {
       (calls as string[][]).push([...args]);
 
       if (args[0] === 'show') {
-        return JSON.stringify({ vortex: { extensionId: 'test.sample' } });
+        return JSON.stringify({ id: 'test.sample' });
       }
 
       if (args[0] === 'rev-parse') {
@@ -250,7 +251,7 @@ describe('GitExtensionSource', () => {
       expect(checkoutPath).toBeTypeOf('string');
       const extensionPath = path.join(checkoutPath as string, 'packages', 'sample-extension');
       await mkdir(extensionPath, { recursive: true });
-      await writeFile(path.join(extensionPath, 'package.json'), JSON.stringify({ name: 'sample-extension', vortex: { extensionId: 'test.sample' } }));
+      await writeExtensionPackage(path.join(extensionPath, 'package.json'), { name: 'sample-extension' }, 'test.sample');
     });
 
     const resolved = await source.resolve({
@@ -294,7 +295,7 @@ describe('GitExtensionSource', () => {
       expect(file).toBe('git');
 
       if (args[0] === 'show') {
-        return JSON.stringify({ vortex: { extensionId: 'test.sample' } });
+        return JSON.stringify({ id: 'test.sample' });
       }
 
       if (args[0] === 'rev-parse') {
@@ -309,7 +310,7 @@ describe('GitExtensionSource', () => {
       expect(checkoutPath).toBeTypeOf('string');
       const extensionPath = path.join(checkoutPath as string, 'packages', 'sample-extension');
       await mkdir(extensionPath, { recursive: true });
-      await writeFile(path.join(extensionPath, 'package.json'), JSON.stringify({ name: 'sample-extension', vortex: { extensionId: 'test.sample' } }));
+      await writeExtensionPackage(path.join(extensionPath, 'package.json'), { name: 'sample-extension' }, 'test.sample');
       await writeFile(path.join(checkoutPath as string, 'README.md'), 'repo root');
     });
 

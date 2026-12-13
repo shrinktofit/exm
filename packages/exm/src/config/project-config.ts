@@ -15,24 +15,32 @@ export interface ExmProjectConfig {
   readonly usesLocalLock: boolean;
 }
 
+/** Extension packages own their EXM settings in the extension manifest. */
+export async function readProjectDocument(projectRoot: string) {
+  const manifestPath = path.join(projectRoot, 'volix.extension.json');
+  const configPath = await pathExists(manifestPath) ? manifestPath : path.join(projectRoot, 'package.json');
+  return { configPath, data: await readJsonObject(configPath) };
+}
+
 export async function loadProjectConfig(
   projectRoot: string,
 ): Promise<ExmProjectConfig> {
   const resolvedProjectRoot = path.resolve(projectRoot);
-  const packageJson = await readJsonObject(path.join(resolvedProjectRoot, 'package.json'));
-  const packageExm = readExmObject(packageJson.exm, 'package.json exm field');
+  const { configPath, data } = await readProjectDocument(resolvedProjectRoot);
+  const label = `${path.basename(configPath)} exm`;
+  const sharedExm = readExmObject(data.exm, `${label} field`);
   const localExm = await readLocalExmObject(resolvedProjectRoot);
-  rejectInstallDir(packageExm?.installDir, 'package.json exm.installDir');
+  rejectInstallDir(sharedExm?.installDir, `${label}.installDir`);
   rejectInstallDir(localExm?.installDir, `${EXM_LOCAL_FILE} installDir`);
-  const registry = readRegistry(packageExm?.registry, 'package.json exm.registry');
+  const registry = readRegistry(sharedExm?.registry, `${label}.registry`);
   rejectLocalRegistry(localExm?.registry);
-  const packageDependencies = readDependencies(packageExm?.dependencies);
+  const sharedDependencies = readDependencies(sharedExm?.dependencies, `${label}.dependencies`);
   const localDependencies = readDependencies(localExm?.dependencies, `${EXM_LOCAL_FILE} dependencies`);
   const dependencies = {
-    ...packageDependencies,
+    ...sharedDependencies,
     ...localDependencies,
   };
-  const usesLocalLock = hasLocalDependencyEffect(packageDependencies, localDependencies);
+  const usesLocalLock = hasLocalDependencyEffect(sharedDependencies, localDependencies);
 
   return {
     projectRoot: resolvedProjectRoot,
@@ -116,7 +124,7 @@ function rejectLocalRegistry(value: unknown): void {
     return;
   }
 
-  throw new Error(`${EXM_LOCAL_FILE} registry is not supported; set package.json exm.registry instead`);
+  throw new Error(`${EXM_LOCAL_FILE} registry is not supported; set exm.registry in the shared configuration`);
 }
 
 function readRegistry(value: unknown, label: string): string | undefined {
@@ -138,11 +146,11 @@ function readRegistry(value: unknown, label: string): string | undefined {
 }
 
 function hasLocalDependencyEffect(
-  packageDependencies: Readonly<Record<string, string>>,
+  sharedDependencies: Readonly<Record<string, string>>,
   localDependencies: Readonly<Record<string, string>>,
 ): boolean {
   for (const [id, localSpec] of Object.entries(localDependencies)) {
-    if (packageDependencies[id] !== localSpec) {
+    if (sharedDependencies[id] !== localSpec) {
       return true;
     }
   }

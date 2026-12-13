@@ -95,10 +95,14 @@ it('publishes and installs locked runtimes through a hoisted deployment', async 
       version: '1.0.0',
       type: 'commonjs',
       private: true,
-      vortex: { extensionId: 'tech.test.lock-proof' },
       main: 'dist/main.cjs',
-      files: ['dist'],
+      files: ['dist', 'volix.extension.json'],
       dependencies: { 'exm-lock-runtime': '^1.0.0', 'exm-local-runtime': 'workspace:*' },
+    }));
+    await writeFile(path.join(packageRoot, 'volix.extension.json'), JSON.stringify({
+      id: 'tech.test.lock-proof',
+      version: '1.0.0',
+      main: './dist/main.cjs',
     }));
     await writeFile(path.join(packageRoot, 'dist', 'main.cjs'), 'module.exports = { ...require(\'exm-lock-runtime\'), local: require(\'exm-local-runtime\') };');
     await new Promise<void>((done, fail) => {

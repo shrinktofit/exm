@@ -48,7 +48,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     )
     .command(
       ['i', 'install'],
-      'Install Cocos Creator extensions from package.json exm.dependencies',
+      'Install extensions from exm.dependencies',
       configureProjectCommand,
       async (args): Promise<void> => {
         try {
@@ -61,7 +61,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     )
     .command(
       ['update', 'up'],
-      'Update extensions from package.json exm.dependencies',
+      'Update extensions from exm.dependencies',
       configureProjectCommand,
       async (args): Promise<void> => {
         try {
@@ -145,7 +145,7 @@ function configurePublishCommand(argv: Argv): Argv<PublishCommandOptions> {
       default: false,
     })
     .option('registry', {
-      describe: 'Override package.json exm.registry for this publish',
+      describe: 'Override volix.extension.json exm.registry for this publish',
       type: 'string',
     });
 }
@@ -162,7 +162,7 @@ function configureProjectCommand(argv: Argv): Argv<ProjectCommandOptions> {
 function configureInitCommand(argv: Argv): Argv<InitCommandOptions> {
   return configureProjectCommand(argv)
     .option('local', {
-      describe: `Initialize ${EXM_LOCAL_FILE} instead of package.json`,
+      describe: `Initialize ${EXM_LOCAL_FILE} instead of the shared configuration`,
       type: 'boolean',
       default: false,
     });
@@ -173,7 +173,7 @@ async function runInitCommand(args: ArgumentsCamelCase<InitCommandOptions>): Pro
     projectRoot: args.project,
     local: args.local,
   });
-  const target = result.local ? EXM_LOCAL_FILE : 'package.json';
+  const target = path.basename(result.configPath);
 
   if (result.status === 'initialized') {
     console.log(`Initialized exm config in ${target}.`);

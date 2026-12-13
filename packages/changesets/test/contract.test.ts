@@ -98,7 +98,8 @@ async function fixture() {
   for (const name of ['a', 'b']) {
     const directory = path.join(root, 'packages', name);
     await mkdir(path.join(directory, 'dist'), { recursive: true });
-    await writeFile(path.join(directory, 'package.json'), JSON.stringify({ name: `@fixture/${name}`, version: '1.0.0', vortex: { extensionId: `org.example.${name}` }, exm: { registry }, files: ['dist'], ...(name === 'b' ? { dependencies: { '@fixture/a': 'workspace:*' } } : {}) }));
+    await writeFile(path.join(directory, 'package.json'), JSON.stringify({ name: `@fixture/${name}`, version: '1.0.0', files: ['dist', 'volix.extension.json'], ...(name === 'b' ? { dependencies: { '@fixture/a': 'workspace:*' } } : {}) }));
+    await writeFile(path.join(directory, 'volix.extension.json'), JSON.stringify({ id: `org.example.${name}`, version: '1.0.0', exm: { registry } }));
     await writeFile(path.join(directory, 'dist/index.js'), `module.exports = '${name}';\n`);
   }
   // Substitute only the package-manager process. EXM deployment validation,
@@ -111,7 +112,12 @@ if(args[0]==='info'){console.log(JSON.stringify({versions:[],'dist-tags':{}}));p
 if(args.includes('deploy')){
  const name=args[args.indexOf('--filter')+1],dir=path.join(root,'packages',name.split('/').at(-1)),out=path.resolve(root,args.at(-1));
  if(!out.startsWith(root+path.sep)||path.basename(out)!=='.deploy')throw new Error('Unsafe test deploy path');
- fs.mkdirSync(out,{recursive:true});fs.copyFileSync(path.join(dir,'package.json'),path.join(out,'package.json'));fs.cpSync(path.join(dir,'dist'),path.join(out,'dist'),{recursive:true});
+ fs.mkdirSync(out,{recursive:true});fs.copyFileSync(path.join(dir,'package.json'),path.join(out,'package.json'));fs.copyFileSync(path.join(dir,'volix.extension.json'),path.join(out,'volix.extension.json'));fs.cpSync(path.join(dir,'dist'),path.join(out,'dist'),{recursive:true});
+ if(name==='@fixture/a'&&process.env.MOCK_DEPLOY_MANIFEST){
+  fs.writeFileSync(path.join(out,'volix.extension.json'),process.env.MOCK_DEPLOY_MANIFEST);
+  const pkg=path.join(out,'package.json'),manifest=JSON.parse(fs.readFileSync(pkg,'utf8'));
+  fs.writeFileSync(pkg,JSON.stringify({...manifest,version:process.env.MOCK_DEPLOY_PACKAGE_VERSION}));
+ }
  const runtime=path.join(out,'node_modules','runtime-fixture');fs.mkdirSync(runtime,{recursive:true});fs.writeFileSync(path.join(runtime,'index.js'),'module.exports = 42;\n');process.exit(0);
 }
 const pkg=JSON.parse(fs.readFileSync(path.join(process.cwd(),'package.json'),'utf8'));
@@ -269,7 +275,48 @@ describe('Changesets CLI 3 publication contracts', () => {
     expect(f.putAttempts).toHaveLength(0);
     expect(f.uploads).toHaveLength(0);
   });
-  it.each(['extensionId', 'name', 'version'])('rejects packed archive identity drift in %s before upload', async (field) => {
+  it.each(['id', 'version', 'registry', 'package version'])('rejects deployment drift in %s before upload or packing', async (field) => {
+    /// @case The deployment for A differs from the package and static manifest that were used to plan A and its dependent B.
+    /// @expect Neither command accepts the deployment. No EXM PUT, release tag, event or usable packed plan is produced.
+    const f = await fixture();
+    await f.initializeGit();
+    const file = path.join(f.root, 'packages/a/volix.extension.json');
+    const manifest = JSON.parse(await readFile(file, 'utf8'));
+    if (field === 'id') manifest.id = 'org.example.different';
+    if (field === 'version') manifest.version = '1.0.1';
+    if (field === 'registry') manifest.exm.registry += 'different-registry/';
+    const output = path.join(f.root, 'deployment.ndjson');
+    const env = {
+      CHANGESETS_OUTPUT: output,
+      MOCK_DEPLOY_MANIFEST: JSON.stringify(manifest),
+      MOCK_DEPLOY_PACKAGE_VERSION: field === 'package version' ? '1.0.1' : '1.0.0',
+    };
+    const published = await f.run(adapter, ['publish'], env);
+    expect(f.putAttempts).toEqual([]);
+    expect(published.code, published.stdout + published.stderr).toBe(1);
+    expect(await events(output)).toEqual([]);
+    expect(await f.git(['tag', '--list'])).toBe('');
+    const packed = await f.run(adapter, ['pack', '--out-dir', 'exm-packed'], env);
+    expect(packed.code, packed.stdout + packed.stderr).toBe(1);
+    await expect(readFile(path.join(f.root, 'exm-packed/publish-plan.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+  it('rejects a stale source extension version before recovering tags for a published release', async () => {
+    /// @case The package version is already in EXM but the extension in the checkout now declares a different version.
+    /// @expect Publication fails without tagging this checkout as the previously uploaded release.
+    const f = await fixture();
+    await f.initializeGit();
+    expect((await f.run(adapter, ['publish', '--no-git-tag'])).code).toBe(0);
+    const file = path.join(f.root, 'packages/a/volix.extension.json');
+    const manifest = JSON.parse(await readFile(file, 'utf8'));
+    await writeFile(file, JSON.stringify({ ...manifest, version: '2.0.0' }));
+    const output = path.join(f.root, 'stale.ndjson');
+    const result = await f.run(adapter, ['publish'], { CHANGESETS_OUTPUT: output });
+    expect(result.code, result.stdout + result.stderr).toBe(1);
+    expect(await events(output)).toEqual([]);
+    expect(await f.git(['tag', '--list'])).toBe('');
+    expect(f.putAttempts).toHaveLength(2);
+  });
+  it.each(['extensionId', 'registry', 'name', 'version'])('rejects packed archive identity drift in %s before upload', async (field) => {
     /// @case Pack a real extension, then change its current identity; name/version changes also edit the saved plan while keeping the archive and integrity intact.
     /// @expect The CLI rejects the archive manifest before uploading anything or emitting tags/events.
     const f = await fixture();
@@ -279,14 +326,21 @@ describe('Changesets CLI 3 publication contracts', () => {
     const manifest = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
     const planFile = path.join(f.root, 'exm-packed/publish-plan.json');
     const plan = JSON.parse(await readFile(planFile, 'utf8'));
-    if (field === 'extensionId') {
-      manifest.vortex = { extensionId: 'org.example.changed' };
+    if (field === 'extensionId' || field === 'registry') {
+      const metadataFile = path.join(f.root, 'packages/a/volix.extension.json');
+      const metadata = JSON.parse(await readFile(metadataFile, 'utf8'));
+      if (field === 'extensionId') metadata.id = 'org.example.changed';
+      else metadata.exm.registry += 'other/';
+      await writeFile(metadataFile, JSON.stringify(metadata));
     } else if (field === 'name') {
       manifest.name = '@fixture/changed';
       plan.plan[0][0].name = manifest.name;
     } else {
       manifest.version = '1.0.1';
       plan.plan[0][0].version = manifest.version;
+      const metadataFile = path.join(f.root, 'packages/a/volix.extension.json');
+      const metadata = JSON.parse(await readFile(metadataFile, 'utf8'));
+      await writeFile(metadataFile, JSON.stringify({ ...metadata, version: manifest.version }));
     }
     await writeFile(file, JSON.stringify(manifest));
     await writeFile(planFile, JSON.stringify(plan));
@@ -338,12 +392,19 @@ describe('Changesets CLI 3 publication contracts', () => {
     expect((await f.run(adapter, ['pack', '--out-dir', 'tag-packed'])).code).toBe(0);
     const file = path.join(f.root, 'packages/a/package.json');
     const manifest = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
-    if (field === 'version') manifest.version = '2.0.0';
-    else if (field === 'name') manifest.name = '@fixture/changed';
-    else if (field === 'extensionId') manifest.vortex = { extensionId: 'org.example.changed' };
-    else await writeFile(path.join(f.root, '.changeset/config.json'), JSON.stringify({ access: 'public', ignore: ['@fixture/a', '@fixture/b'] }));
+    if (field === 'name') manifest.name = '@fixture/changed';
+    else if (field === 'extensionId' || field === 'version') {
+      const metadataFile = path.join(f.root, 'packages/a/volix.extension.json');
+      const metadata = JSON.parse(await readFile(metadataFile, 'utf8'));
+      if (field === 'extensionId') metadata.id = 'org.example.changed';
+      else {
+        manifest.version = '2.0.0';
+        metadata.version = manifest.version;
+      }
+      await writeFile(metadataFile, JSON.stringify(metadata));
+    } else await writeFile(path.join(f.root, '.changeset/config.json'), JSON.stringify({ access: 'public', ignore: ['@fixture/a', '@fixture/b'] }));
     await writeFile(file, JSON.stringify(manifest));
-    await f.git(['add', 'packages/a/package.json', '.changeset/config.json']);
+    await f.git(['add', 'packages/a/package.json', 'packages/a/volix.extension.json', '.changeset/config.json']);
     await f.git(['commit', '-m', 'change current identity']);
     const output = path.join(f.root, 'stale.ndjson');
     const result = await f.run(adapter, ['publish', '--from-pack-dir', 'tag-packed'], { CHANGESETS_OUTPUT: output });
@@ -432,8 +493,9 @@ describe('Changesets CLI 3 publication contracts', () => {
     for (const name of ['a', 'b']) {
       const file = path.join(f.root, 'packages', name, 'package.json');
       const manifest = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
-      delete manifest.vortex;
-      delete manifest.exm;
+      await rm(path.join(path.dirname(file), 'volix.extension.json'));
+      // Games can consume EXM extensions without publishing an extension of their own.
+      if (name === 'a') manifest.exm = { dependencies: { 'org.example.tool': '^1.0.0' } };
       manifest.private = true;
       await writeFile(file, JSON.stringify(manifest));
     }
@@ -452,6 +514,72 @@ describe('Changesets CLI 3 publication contracts', () => {
 });
 
 describe('Changesets CLI forwarding', () => {
+  it.each(['{', '[]', 'null', '"string"'])('keeps the release intact when the extension manifest contains %s', async (contents) => {
+    /// @case A patch changeset targets an extension whose static manifest cannot store a version.
+    /// @expect The command names the invalid file and leaves package versions, changelogs, manifests and changesets untouched.
+    const f = await fixture();
+    await writeFile(path.join(f.root, 'packages/a/volix.extension.json'), contents);
+    await writeFile(path.join(f.root, '.changeset/release.md'), '---\n"@fixture/a": patch\n---\n\nRelease A\n');
+    await f.initializeGit();
+    const result = await f.run(adapter, ['version']);
+    expect(await f.git(['status', '--porcelain'])).toBe('');
+    expect(result.code, result.stdout + result.stderr).toBe(1);
+    expect(result.stderr).toContain('volix.extension.json');
+  });
+  it('rejects automatic version commits before editing extension releases', async () => {
+    /// @case Upstream automatic commits would exclude the extension version updated after the upstream command.
+    /// @expect The wrapper calls out the incompatible commit setting and leaves the working tree and HEAD unchanged.
+    const f = await fixture();
+    await writeFile(path.join(f.root, '.changeset/config.json'), JSON.stringify({ commit: true }));
+    await writeFile(path.join(f.root, '.changeset/release.md'), '---\n"@fixture/a": patch\n---\n\nRelease A\n');
+    await f.initializeGit();
+    const before = await f.git(['rev-parse', 'HEAD']);
+    const result = await f.run(adapter, ['version']);
+    expect(await f.git(['rev-parse', 'HEAD'])).toBe(before);
+    expect(await f.git(['status', '--porcelain'])).toBe('');
+    expect(result.code, result.stdout + result.stderr).toBe(1);
+    expect(result.stderr).toContain('commit');
+  });
+  it('preflights and synchronizes extension manifests with --ignore before version', async () => {
+    /// @case An unchanged dependent is ignored before the version command, first with a malformed target manifest and then with a valid one.
+    /// @expect The first run keeps the changeset. Retrying updates the target package and extension together and leaves the ignored package alone.
+    const f = await fixture();
+    const file = path.join(f.root, 'packages/a/volix.extension.json');
+    const manifest = await readFile(file, 'utf8');
+    await writeFile(file, '{');
+    await writeFile(path.join(f.root, '.changeset/release.md'), '---\n"@fixture/a": patch\n---\n\nRelease A\n');
+    await f.initializeGit();
+    const args = ['--ignore', '@fixture/b', 'version'];
+    const failed = await f.run(adapter, args);
+    expect(await f.git(['status', '--porcelain'])).toBe('');
+    expect(failed.code, failed.stdout + failed.stderr).toBe(1);
+    expect(failed.stderr).toContain('volix.extension.json');
+    await writeFile(file, manifest);
+    const result = await f.run(adapter, args);
+    expect(result.code, result.stdout + result.stderr).toBe(0);
+    expect(JSON.parse(await readFile(path.join(f.root, 'packages/a/package.json'), 'utf8')).version).toBe('1.0.1');
+    expect(JSON.parse(await readFile(file, 'utf8')).version).toBe('1.0.1');
+    expect(await f.git(['status', '--porcelain', '--', 'packages/b'])).toBe('');
+  });
+  it.each([
+    { args: ['version', '--snapshot', 'nightly'], tag: 'nightly' },
+    { args: ['--snapshot=next', 'version'], tag: 'next' },
+    { args: ['version', '--snapshot', '0'], tag: '0' },
+  ])('synchronizes snapshot versions for $args when upstream skips automatic commits', async ({ args, tag }) => {
+    /// @case A workspace configured for automatic commits requests a snapshot with a leading option or a named or numeric tag.
+    /// @expect The package and extension receive the same snapshot version and Git HEAD stays unchanged.
+    const f = await fixture();
+    await writeFile(path.join(f.root, '.changeset/config.json'), JSON.stringify({ commit: true }));
+    await writeFile(path.join(f.root, '.changeset/release.md'), '---\n"@fixture/a": patch\n---\n\nRelease A\n');
+    await f.initializeGit();
+    const before = await f.git(['rev-parse', 'HEAD']);
+    const result = await f.run(adapter, args);
+    expect(result.code, result.stdout + result.stderr).toBe(0);
+    const { version } = JSON.parse(await readFile(path.join(f.root, 'packages/a/package.json'), 'utf8'));
+    expect(version).toContain(`-${tag}-`);
+    expect(JSON.parse(await readFile(path.join(f.root, 'packages/a/volix.extension.json'), 'utf8')).version).toBe(version);
+    expect(await f.git(['rev-parse', 'HEAD'])).toBe(before);
+  });
   it('runs the upstream init, add, status, prerelease and version workflow', async () => {
     /// @case A consumer uses the wrapper for its existing Changesets workflow in the same project.
     /// @expect Arguments, cwd and CHANGESETS_OUTPUT reach the original CLI; it reads the normal config and writes changelog and versions without EXM access.
@@ -479,16 +607,34 @@ describe('Changesets CLI forwarding', () => {
     const versioned = await f.run(adapter, ['version']);
     expect(versioned.code, versioned.stdout + versioned.stderr).toBe(0);
     expect(JSON.parse(await readFile(path.join(f.root, 'packages/a/package.json'), 'utf8')).version).toBe('1.0.1');
+    expect(JSON.parse(await readFile(path.join(f.root, 'packages/a/volix.extension.json'), 'utf8')).version).toBe('1.0.1');
+    expect(JSON.parse(await readFile(path.join(f.root, 'packages/b/volix.extension.json'), 'utf8')).version).toBe(
+      JSON.parse(await readFile(path.join(f.root, 'packages/b/package.json'), 'utf8')).version,
+    );
     expect(await readFile(path.join(f.root, 'packages/a/CHANGELOG.md'), 'utf8')).toContain('Release fixture with spaces');
     await expect(readFile(path.join(f.root, '.changeset', changeset!))).rejects.toMatchObject({ code: 'ENOENT' });
     expect(f.reads).toEqual([]);
     expect(f.uploads).toEqual([]);
   });
+  it('keeps publication on EXM when the git tag flag precedes the command', async () => {
+    /// @case A boolean flag before publish can be mistaken for an option taking a value.
+    /// @expect The CLI selects the EXM publishing command in each form, without publishing anything.
+    const f = await fixture();
+    const expected = await f.run(adapter, ['publish', '--help']);
+    expect(expected.code).toBe(0);
+    expect(expected.stdout).toContain('exm-changesets publish');
+    for (const args of [['--gitTag', 'publish'], ['--gitTag=publish'], ['--gitTag=', 'publish']]) {
+      expect(await f.run(adapter, [...args, '--help'])).toEqual(expected);
+    }
+    expect(f.uploads).toEqual([]);
+  });
+
   it('preserves upstream help, version output and nonzero exit results', async () => {
     /// @case A consumer asks for upstream help/version or supplies an incomplete prerelease command.
     /// @expect Both output streams and the exit code match the original CLI exactly.
     const f = await fixture();
-    for (const args of [['--help'], ['--version'], ['pre', 'enter']]) {
+    await writeFile(path.join(f.root, 'packages/a/volix.extension.json'), '{');
+    for (const args of [['--help'], ['--version'], ['version', '--help'], ['--help', 'version'], ['pre', 'enter']]) {
       const expected = await f.run(original, args);
       const actual = await f.run(adapter, args);
       expect(actual).toEqual(expected);
