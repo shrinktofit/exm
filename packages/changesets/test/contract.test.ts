@@ -629,6 +629,18 @@ describe('Changesets CLI forwarding', () => {
     expect(f.uploads).toEqual([]);
   });
 
+  it('rejects a publish-only option before pack', async () => {
+    /// @case A git tag option is supplied to pack instead of publish.
+    /// @expect The wrapper reports an error instead of silently skipping the command.
+    const f = await fixture();
+    for (const args of [['--gitTag', 'pack'], ['--gitTag=pack'], ['--gitTag=', 'pack']]) {
+      const result = await f.run(adapter, args);
+      expect(result.code).not.toBe(0);
+      expect(result.stderr + result.stdout).toContain('Unknown option');
+    }
+    expect(f.uploads).toEqual([]);
+  });
+
   it('preserves upstream help, version output and nonzero exit results', async () => {
     /// @case A consumer asks for upstream help/version or supplies an incomplete prerelease command.
     /// @expect Both output streams and the exit code match the original CLI exactly.

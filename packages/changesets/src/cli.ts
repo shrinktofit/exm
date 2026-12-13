@@ -14,12 +14,13 @@ import { publish } from './publish.js';
 
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
   const cliArgs = ['node', 'exm-changesets', ...argv];
-  const { args: [command], options } = cac()
+  const routing = cac()
     .option('-h, --help', 'Show help')
     .option('-v, --version', 'Show version')
-    .option('--snapshot [name]', 'Create a snapshot prerelease')
-    .option('--git-tag', 'Create local release tags')
-    .parse(cliArgs, { run: false });
+    .option('--snapshot [name]', 'Create a snapshot prerelease');
+  routing.command('publish').option('--git-tag', 'Create local release tags');
+  const { args, options } = routing.parse(cliArgs, { run: false });
+  const command = routing.matchedCommandName ?? args[0];
   if (command !== 'publish-plan' && command !== 'pack' && command !== 'publish') {
     const manifests = new Map<string, { filename: string; version: string; metadata: Record<string, unknown> }>();
     if (command === 'version' && !options.help) {
