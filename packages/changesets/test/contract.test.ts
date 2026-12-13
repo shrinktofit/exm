@@ -641,6 +641,24 @@ describe('Changesets CLI forwarding', () => {
     expect(f.uploads).toEqual([]);
   });
 
+  it('reports invalid git tag values instead of claiming publication succeeded', async () => {
+    /// @case A boolean tag flag is passed a value before publish.
+    /// @expect The command fails with the upstream argument error and no registry access.
+    const f = await fixture();
+    for (const args of [
+      ['--gitTag=0', 'publish'],
+      ['--gitTag=1', 'publish'],
+      ['--gitTag', '1', 'publish'],
+      ['--gitTag=foo', 'publish'],
+    ]) {
+      const result = await f.run(adapter, args);
+      expect(result.code).not.toBe(0);
+      expect(result.stderr + result.stdout).toContain('Unknown option');
+    }
+    expect(f.reads).toEqual([]);
+    expect(f.uploads).toEqual([]);
+  });
+
   it('preserves upstream help, version output and nonzero exit results', async () => {
     /// @case A consumer asks for upstream help/version or supplies an incomplete prerelease command.
     /// @expect Both output streams and the exit code match the original CLI exactly.

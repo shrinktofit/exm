@@ -14,14 +14,45 @@ import { publish } from './publish.js';
 
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
   const cliArgs = ['node', 'exm-changesets', ...argv];
-  const routing = cac()
-    .option('-h, --help', 'Show help')
-    .option('-v, --version', 'Show version')
-    .option('--snapshot [name]', 'Create a snapshot prerelease');
-  routing.command('publish').option('--git-tag', 'Create local release tags');
-  const { args, options } = routing.parse(cliArgs, { run: false });
-  const command = routing.matchedCommandName ?? args[0];
-  if (command !== 'publish-plan' && command !== 'pack' && command !== 'publish') {
+  const cli = cac('exm-changesets');
+  const manifest = JSON.parse(await readFile(new URL(import.meta.resolve('@changesets/cli/package.json')), 'utf8')) as { version: string };
+  // Choose the command before displaying help so upstream commands retain their own output.
+  cli.globalCommand.version(manifest.version);
+  cli.option('-h, --help', 'Display this message');
+  cli.command('version').option('--snapshot [name]', 'Create a snapshot prerelease');
+  let exitCode = 0;
+  cli.command('publish-plan', 'Show extensions ready to publish or tag')
+    .option('-o, --output <file>', 'Write a Changesets-compatible publish plan')
+    .action(async (options: { output?: string }) => {
+      const workspace = await loadWorkspace(process.cwd());
+      const plan = await getPublishPlan(workspace);
+      const file = options.output ?? process.env.CHANGESETS_OUTPUT;
+      if (file) {
+        await mkdir(path.dirname(path.resolve(file)), { recursive: true });
+        await writeFile(file, JSON.stringify({ version: 1, plan }, undefined, 2));
+      } else {
+        console.log(plan.length ? plan.flat().map((release) => `${release.name}@${release.version}`).join('\n') : 'No projects to publish or tag.');
+      }
+    });
+  cli.command('pack', 'Pack extensions with their production dependencies')
+    .option('--from-publish-plan <file>', 'Read an existing publish plan')
+    .option('--out-dir <dir>', 'Write packed output into this directory')
+    .action(async (options: { fromPublishPlan?: string; outDir?: string }) => {
+      if (!options.outDir) throw new Error('The --out-dir option is required.');
+      await pack(await loadWorkspace(process.cwd()), options.outDir, options.fromPublishPlan);
+    });
+  cli.command('publish', 'Publish extensions to EXM and create git tags')
+    .option('--from-pack-dir <dir>', 'Publish from a packed output directory')
+    .option('--git-tag', 'Create local release tags', { default: true })
+    .option('--otp <code>', 'Unsupported npm-specific option')
+    .option('--tag <name>', 'Unsupported npm-specific option')
+    .action(async (options: { fromPackDir?: string; gitTag: boolean; otp?: string; tag?: string }) => {
+      if (options.otp !== undefined || options.tag !== undefined) throw new Error('EXM does not support npm OTP or dist-tag overrides.');
+      exitCode = await publish(process.cwd(), { fromPackDir: options.fromPackDir, gitTag: options.gitTag, output: process.env.CHANGESETS_OUTPUT });
+    });
+  const { options } = cli.parse(cliArgs, { run: false });
+  const command = cli.matchedCommandName;
+  if (!command || command === 'version') {
     const manifests = new Map<string, { filename: string; version: string; metadata: Record<string, unknown> }>();
     if (command === 'version' && !options.help) {
       const packages = await getPackages(process.cwd());
@@ -55,41 +86,11 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     }
     return result.status ?? 1;
   }
-  const cli = cac('exm-changesets');
-  const manifest = JSON.parse(await readFile(new URL(import.meta.resolve('@changesets/cli/package.json')), 'utf8')) as { version: string };
-  cli.version(manifest.version).help();
-  let exitCode = 0;
-  cli.command('publish-plan', 'Show extensions ready to publish or tag')
-    .option('-o, --output <file>', 'Write a Changesets-compatible publish plan')
-    .action(async (options: { output?: string }) => {
-      const workspace = await loadWorkspace(process.cwd());
-      const plan = await getPublishPlan(workspace);
-      const file = options.output ?? process.env.CHANGESETS_OUTPUT;
-      if (file) {
-        await mkdir(path.dirname(path.resolve(file)), { recursive: true });
-        await writeFile(file, JSON.stringify({ version: 1, plan }, undefined, 2));
-      } else {
-        console.log(plan.length ? plan.flat().map((release) => `${release.name}@${release.version}`).join('\n') : 'No projects to publish or tag.');
-      }
-    });
-  cli.command('pack', 'Pack extensions with their production dependencies')
-    .option('--from-publish-plan <file>', 'Read an existing publish plan')
-    .option('--out-dir <dir>', 'Write packed output into this directory')
-    .action(async (options: { fromPublishPlan?: string; outDir?: string }) => {
-      if (!options.outDir) throw new Error('The --out-dir option is required.');
-      await pack(await loadWorkspace(process.cwd()), options.outDir, options.fromPublishPlan);
-    });
-  cli.command('publish', 'Publish extensions to EXM and create git tags')
-    .option('--from-pack-dir <dir>', 'Publish from a packed output directory')
-    .option('--git-tag', 'Create local release tags', { default: true })
-    .option('--otp <code>', 'Unsupported npm-specific option')
-    .option('--tag <name>', 'Unsupported npm-specific option')
-    .action(async (options: { fromPackDir?: string; gitTag: boolean; otp?: string; tag?: string }) => {
-      if (options.otp !== undefined || options.tag !== undefined) throw new Error('EXM does not support npm OTP or dist-tag overrides.');
-      exitCode = await publish(process.cwd(), { fromPackDir: options.fromPackDir, gitTag: options.gitTag, output: process.env.CHANGESETS_OUTPUT });
-    });
+  if (options.help) {
+    cli.outputHelp();
+    return 0;
+  }
   try {
-    cli.parse(cliArgs, { run: false });
     await cli.runMatchedCommand();
     return exitCode;
   } catch (error) {
